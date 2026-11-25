@@ -55,6 +55,28 @@ const trigKeys = (res) => {
   return [res.trigger_series, ...ks.filter((k) => k !== res.trigger_series)];
 };
 const TRIG_COLORS = ['--accent', '--accent-3', '--accent-4'];
+
+/**
+ * Y-axis for a price series. Wide ranges (max/min >= 3) are drawn on a log scale
+ * with readable "doubling" ticks (500, 1,000, 2,000, 4,000 …): values are plotted
+ * as log10 and the axis steps by log10(2). Narrow ranges use a linear axis.
+ * @returns {{tf: (v: number) => number, axis: object, log: boolean}}
+ */
+function priceAxis(values) {
+  const lo = Math.min(...values), hi = Math.max(...values);
+  if (!(lo > 0) || hi / lo < 3) return { tf: (v) => v, axis: { type: 'value', scale: true }, log: false };
+  const p = 10 ** Math.floor(Math.log10(lo));
+  const base = [5, 2, 1].map((m) => m * p).find((b) => b <= lo);
+  const nice = (v) => Number(v.toPrecision(2)).toLocaleString('en-US');
+  return {
+    tf: (v) => Math.log10(v),
+    log: true,
+    axis: {
+      type: 'value', min: Math.log10(base), max: Math.log10(hi) + 0.03, interval: Math.log10(2),
+      axisLabel: { formatter: (v) => nice(10 ** v), showMaxLabel: false },
+    },
+  };
+}
 const trigVal = (e, k, which = 'start') => e.trigger.by_series?.[k]?.[which] ?? (k === e.trigger.series ? e.trigger[which] : null);
 const fmtMove = (m, unit) => (m === null || m === undefined ? '—' : unit === 'bp' ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} bp` : fmtPct(m));
 
@@ -657,12 +679,14 @@ async function drawMain(res, tk) {
   if (state.result !== res || state.target !== tk) return;
   const from = res.window.start;
   const gRows = targ.filter((r) => r[0] >= from);
-  const years = (Date.parse(res.window.end) - Date.parse(from)) / 3.15e10;
   const accent2 = css('--accent-2'), shade = css('--shade'), surface = css('--surface');
   const isPoint = res.shape === 'point';
   const areas = isPoint ? [] : res.episodes.map((e) => [{ xAxis: e.start }, { xAxis: e.end }]);
   const gMap = new Map(gRows);
-  const ptsTarg = isPoint ? res.episodes.map((e) => { const d = e.targets[tk]?.start; return d ? [d, gMap.get(d)] : null; }).filter(Boolean) : [];
+  const pa = priceAxis(gRows.map((r) => r[1]));
+  // [date, plotted value, original value] — the tooltip shows the original
+  const gData = gRows.map(([d, v]) => [d, pa.tf(v), v]);
+  const ptsTarg = isPoint ? res.episodes.map((e) => { const d = e.targets[tk]?.start; return d && gMap.has(d) ? [d, pa.tf(gMap.get(d)), gMap.get(d)] : null; }).filter(Boolean) : [];
   const ax = axisStyle();
 
   // one stacked panel per trigger series, then the target; shared time axis
@@ -692,9 +716,9 @@ async function drawMain(res, tk) {
   const ti = keys.length;
   grids.push({ left, right: 16, top: top + ti * (trigH + gap), height: targH });
   xAxes.push({ type: 'time', gridIndex: ti, ...ax, splitLine: { show: false } });
-  yAxes.push({ type: years > 8 ? 'log' : 'value', gridIndex: ti, scale: true, ...ax, splitNumber: 3,
-    name: shortOf(tk), nameLocation: 'end', nameGap: 4, nameTextStyle: { color: css('--text-2'), fontSize: 11, align: 'left' } });
-  series.push({ id: tk, name: nameOf(tk), type: 'line', xAxisIndex: ti, yAxisIndex: ti, data: gRows, showSymbol: false, sampling: 'lttb',
+  yAxes.push({ gridIndex: ti, ...ax, splitNumber: 3, ...pa.axis, axisLabel: { ...ax.axisLabel, ...(pa.axis.axisLabel ?? {}) },
+    name: pa.log ? `${shortOf(tk)}（對數刻度）` : shortOf(tk), nameLocation: 'end', nameGap: 4, nameTextStyle: { color: css('--text-2'), fontSize: 11, align: 'left' } });
+  series.push({ id: tk, name: nameOf(tk), type: 'line', xAxisIndex: ti, yAxisIndex: ti, data: gData, showSymbol: false, sampling: 'lttb',
     lineStyle: { width: 1.5, color: accent2 }, itemStyle: { color: accent2 },
     markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined });
   if (isPoint) {
@@ -710,7 +734,7 @@ async function drawMain(res, tk) {
       ...tooltipBase(), trigger: 'axis',
       formatter: (ps) => {
         const d = echarts.time.format(ps[0].axisValue, '{yyyy}-{MM}-{dd}');
-        const lines = ps.filter((p) => p.seriesType === 'line').map((p) => `${p.marker}${p.seriesName}：<b>${fmtSeries(p.seriesId, p.value[1])}</b>`);
+        const lines = ps.filter((p) => p.seriesType === 'line').map((p) => `${p.marker}${p.seriesName}：<b>${fmtSeries(p.seriesId, p.value[2] ?? p.value[1])}</b>`);
         return [d, ...lines].join('<br>');
       },
     },
