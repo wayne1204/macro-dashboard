@@ -207,6 +207,16 @@ export function runScenario(scenario, store, meta = {}) {
         series: pk, start: vs, end: ve,
         move: e.shape === 'interval' ? (level ? (ve - vs) * 100 : (ve / vs - 1) * 100) : null,
         move_unit: level ? 'bp' : '%',
+        // every series the rule uses (combinators: VIX and DXY, ...)
+        by_series: Object.fromEntries(keys.map((k) => {
+          const lv = (meta[k]?.kind ?? 'price') === 'level';
+          const a = al.values[k][e.si], b = al.values[k][e.ei];
+          return [k, {
+            start: a, end: b,
+            move: e.shape === 'interval' ? (lv ? (b - a) * 100 : (b / a - 1) * 100) : null,
+            move_unit: lv ? 'bp' : '%',
+          }];
+        })),
       },
       targets: {},
     };

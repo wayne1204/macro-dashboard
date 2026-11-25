@@ -138,3 +138,29 @@ test('rolling lookback: since "Ny" counts back from the latest shared trigger da
   const all = runScenario({ trigger: { type: 'above', series: 'V', value: 30, as_point: true }, targets: ['P'], horizons: [1] }, store);
   assert.ok(all.episodes.length > res.episodes.length);
 });
+
+test('multi-series triggers record every series value (by_series)', () => {
+  const d = days('2024-01-01', 30);
+  const store = {
+    A: { dates: d, values: d.map((_, i) => (i === 10 || i === 20 ? 50 : 10)) },
+    B: { dates: d, values: d.map((_, i) => 100 + i) },
+    P: { dates: d, values: d.map((_, i) => 1000 + i) },
+  };
+  const meta = { B: { kind: 'level' } };
+  const res = runScenario({ trigger: { all: [{ type: 'above', series: 'A', value: 30, as_point: true }, { type: 'above', series: 'B', value: 115 }] },
+    targets: ['P'], horizons: [1] }, store, meta);
+  assert.deepEqual(res.series_keys, ['A', 'B']);
+  assert.deepEqual(res.episodes.map((e) => e.start), [d[20]]);
+  assert.deepEqual(res.episodes[0].trigger.by_series, {
+    A: { start: 50, end: 50, move: null, move_unit: '%' },
+    B: { start: 120, end: 120, move: null, move_unit: 'bp' },
+  });
+  // interval: per-series moves in bp (level) and % (price)
+  const iv = runScenario({ trigger: { all: [{ type: 'above', series: 'B', value: 104 }, { type: 'below', series: 'A', value: 20 }] },
+    targets: ['P'], horizons: [1] }, store, meta);
+  const e0 = iv.episodes[0];
+  assert.equal(e0.start, d[5]);
+  assert.equal(e0.end, d[9]);
+  assert.equal(e0.trigger.by_series.B.move, (109 - 105) * 100);
+  assert.equal(e0.trigger.by_series.A.move, 0);
+});

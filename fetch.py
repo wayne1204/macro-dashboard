@@ -393,7 +393,7 @@ def main(argv=None) -> int:
                 print(f"  !! {e}", file=sys.stderr)
                 failures.append(key)
         rows = read_json(out_p, [])
-        info = {k: entry.get(k) for k in ("key", "name_zh", "source", "symbol", "unit", "format", "kind", "roles", "calendar")}
+        info = {k: entry.get(k) for k in ("key", "name_zh", "short_zh", "source", "symbol", "unit", "format", "kind", "roles", "calendar")}
         info.update({"first": rows[0][0] if rows else None, "last": rows[-1][0] if rows else None, "n": len(rows)})
         index.append(info)
     write_json(SERIES_DIR / "index.json", {"series": index})

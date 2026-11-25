@@ -48,6 +48,14 @@ const signCls = (x) => (x === null || x === undefined ? '' : x > 0 ? 'pos' : x <
 const mmdd = (d) => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '');
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const nameOf = (k) => state.meta[k]?.name_zh ?? k;
+const shortOf = (k) => state.meta[k]?.short_zh ?? nameOf(k);
+/** trigger series of a result, primary first (older results only carry the primary) */
+const trigKeys = (res) => {
+  const ks = res.series_keys?.length ? res.series_keys : [res.trigger_series];
+  return [res.trigger_series, ...ks.filter((k) => k !== res.trigger_series)];
+};
+const TRIG_COLORS = ['--accent', '--accent-3', '--accent-4'];
+const trigVal = (e, k, which = 'start') => e.trigger.by_series?.[k]?.[which] ?? (k === e.trigger.series ? e.trigger[which] : null);
 const fmtMove = (m, unit) => (m === null || m === undefined ? '—' : unit === 'bp' ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} bp` : fmtPct(m));
 
 async function getJSON(url) {
@@ -369,10 +377,10 @@ function renderResult() {
       tabs),
     renderTiles(res, agg, isPoint),
     h('div', { class: 'panel chart-panel' },
-      h('h3', { text: `${nameOf(res.trigger_series)} 與 ${nameOf(tk)}` }),
+      h('h3', { text: `${trigKeys(res).map(shortOf).join('、')} 與 ${shortOf(tk)}` }),
       h('div', { class: 'legend' },
-        h('span', {}, h('i', { style: `background:${css('--accent')}` }), nameOf(res.trigger_series), '（上）'),
-        h('span', {}, h('i', { style: `background:${css('--accent-2')}` }), nameOf(tk), '（下）'),
+        trigKeys(res).slice(0, 3).map((k, i) => h('span', {}, h('i', { style: `background:${css(TRIG_COLORS[i])}` }), nameOf(k))),
+        h('span', {}, h('i', { style: `background:${css('--accent-2')}` }), nameOf(tk), '（最下）'),
         isPoint ? h('span', {}, h('i', { class: 'box', style: `background:${css('--accent')};border-radius:50%;width:9px;height:9px` }), '事件')
           : h('span', {}, h('i', { class: 'box', style: `background:${css('--shade')};border:1px solid ${css('--accent')}` }), '情境期間')),
       h('div', { id: 'main-chart', role: 'img', 'aria-label': '觸發序列與標的走勢圖，情境期間以陰影標示' })),
@@ -428,12 +436,19 @@ function columns(res, tk, isPoint) {
   ];
   if (!isPoint) cols.push({ key: 'end', label: '結束', l: true, get: (e) => e.end, show: (e) => e.end });
   if (!isPoint) cols.push({ key: 'days', label: '交易日', get: (e) => e.days, show: (e) => e.days });
+  const multi = trigKeys(res).length > 1;
   if (isPoint) {
-    cols.push({ key: 'tv', label: `${nameOf(ts)}`, get: (e) => e.trigger.start, show: (e) => fmtSeries(ts, e.trigger.start) });
+    // one column per trigger series: its value on the event date
+    for (const k of trigKeys(res)) cols.push({ key: `tv-${k}`, label: shortOf(k), get: (e) => trigVal(e, k), show: (e) => fmtSeries(k, trigVal(e, k)) });
   } else {
-    cols.push({ key: 'ts', label: '起點', get: (e) => e.trigger.start, show: (e) => fmtSeries(ts, e.trigger.start) });
-    cols.push({ key: 'te', label: '終點', get: (e) => e.trigger.end, show: (e) => fmtSeries(ts, e.trigger.end) });
-    cols.push({ key: 'mv', label: '變動', get: (e) => e.trigger.move, show: (e) => fmtMove(e.trigger.move, e.trigger.move_unit), sign: true });
+    const p = multi ? `${shortOf(ts)} ` : '';
+    cols.push({ key: 'ts', label: `${p}起點`, get: (e) => e.trigger.start, show: (e) => fmtSeries(ts, e.trigger.start) });
+    cols.push({ key: 'te', label: `${p}終點`, get: (e) => e.trigger.end, show: (e) => fmtSeries(ts, e.trigger.end) });
+    cols.push({ key: 'mv', label: `${p}變動`, get: (e) => e.trigger.move, show: (e) => fmtMove(e.trigger.move, e.trigger.move_unit), sign: true });
+    for (const k of trigKeys(res).slice(1)) {
+      const m = (e) => e.trigger.by_series?.[k] ?? {};
+      cols.push({ key: `mv-${k}`, label: `${shortOf(k)} 變動`, get: (e) => m(e).move ?? null, show: (e) => fmtMove(m(e).move, m(e).move_unit), sign: true });
+    }
     cols.push({ key: 'rd', label: '期間報酬', get: (e) => e.targets[tk]?.ret_during ?? null, pct: true });
     cols.push({ key: 'dd', label: '期間最大回檔', get: (e) => e.targets[tk]?.maxdd_during ?? null, pct: true });
   }
@@ -507,62 +522,72 @@ function axisStyle() {
 
 async function drawMain(res, tk) {
   const el = $('#main-chart');
-  const [trig, targ] = await Promise.all([loadSeries(res.trigger_series), loadSeries(tk)]);
+  const keys = trigKeys(res).slice(0, 3);
+  const [targ, ...trigs] = await Promise.all([loadSeries(tk), ...keys.map(loadSeries)]);
   if (state.result !== res || state.target !== tk) return;
   const from = res.window.start;
-  const tRows = trig.filter((r) => r[0] >= from && r[0] <= res.window.end);
   const gRows = targ.filter((r) => r[0] >= from);
   const years = (Date.parse(res.window.end) - Date.parse(from)) / 3.15e10;
-  const accent = css('--accent'), accent2 = css('--accent-2'), shade = css('--shade');
+  const accent2 = css('--accent-2'), shade = css('--shade'), surface = css('--surface');
   const isPoint = res.shape === 'point';
   const areas = isPoint ? [] : res.episodes.map((e) => [{ xAxis: e.start }, { xAxis: e.end }]);
-  const ptsTrig = isPoint ? res.episodes.map((e) => [e.start, e.trigger.start]) : [];
   const gMap = new Map(gRows);
   const ptsTarg = isPoint ? res.episodes.map((e) => { const d = e.targets[tk]?.start; return d ? [d, gMap.get(d)] : null; }).filter(Boolean) : [];
   const ax = axisStyle();
+
+  // one stacked panel per trigger series, then the target; shared time axis
+  const nP = keys.length + 1;
+  const trigH = 130, targH = 150, gap = 22, top = 14, bottom = 64;
+  el.style.height = `${top + keys.length * (trigH + gap) + targH + bottom}px`;
   const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
-  const narrow = el.clientWidth < 500;
+  chart.resize();
+  const left = el.clientWidth < 500 ? 44 : 56;
+  const grids = [], xAxes = [], yAxes = [], series = [];
+  keys.forEach((k, i) => {
+    const color = css(TRIG_COLORS[i]);
+    grids.push({ left, right: 16, top: top + i * (trigH + gap), height: trigH });
+    xAxes.push({ type: 'time', gridIndex: i, ...ax, axisLabel: { show: false }, splitLine: { show: false } });
+    yAxes.push({ type: 'value', gridIndex: i, scale: true, ...ax, splitNumber: 3,
+      name: shortOf(k), nameLocation: 'end', nameGap: 4, nameTextStyle: { color: css('--text-2'), fontSize: 11, align: 'left' } });
+    const rows = trigs[i].filter((r) => r[0] >= from && r[0] <= res.window.end);
+    series.push({ id: k, name: nameOf(k), type: 'line', xAxisIndex: i, yAxisIndex: i, data: rows, showSymbol: false, sampling: 'lttb',
+      lineStyle: { width: 1.5, color }, itemStyle: { color },
+      markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined });
+    if (isPoint) {
+      series.push({ id: `ev-${k}`, name: '事件', type: 'scatter', xAxisIndex: i, yAxisIndex: i, z: 5, symbolSize: 8,
+        data: res.episodes.map((e) => [e.start, trigVal(e, k)]).filter((p) => p[1] !== null && p[1] !== undefined),
+        itemStyle: { color, borderColor: surface, borderWidth: 1.5 }, tooltip: { show: false } });
+    }
+  });
+  const ti = keys.length;
+  grids.push({ left, right: 16, top: top + ti * (trigH + gap), height: targH });
+  xAxes.push({ type: 'time', gridIndex: ti, ...ax, splitLine: { show: false } });
+  yAxes.push({ type: years > 8 ? 'log' : 'value', gridIndex: ti, scale: true, ...ax, splitNumber: 3,
+    name: shortOf(tk), nameLocation: 'end', nameGap: 4, nameTextStyle: { color: css('--text-2'), fontSize: 11, align: 'left' } });
+  series.push({ id: tk, name: nameOf(tk), type: 'line', xAxisIndex: ti, yAxisIndex: ti, data: gRows, showSymbol: false, sampling: 'lttb',
+    lineStyle: { width: 1.5, color: accent2 }, itemStyle: { color: accent2 },
+    markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined });
+  if (isPoint) {
+    series.push({ id: 'ev-target', name: '事件（標的）', type: 'scatter', xAxisIndex: ti, yAxisIndex: ti, data: ptsTarg, symbolSize: 7, z: 5,
+      itemStyle: { color: accent2, borderColor: surface, borderWidth: 1.5 }, tooltip: { show: false } });
+  }
+  const all = Array.from({ length: nP }, (_, i) => i);
   chart.setOption({
     animation: false,
-    grid: [
-      { left: narrow ? 44 : 56, right: 16, top: 14, height: '36%' },
-      { left: narrow ? 44 : 56, right: 16, top: '50%', height: '33%' },
-    ],
+    grid: grids, xAxis: xAxes, yAxis: yAxes, series,
     axisPointer: { link: [{ xAxisIndex: 'all' }], lineStyle: { color: css('--text-3') } },
     tooltip: {
       ...tooltipBase(), trigger: 'axis',
       formatter: (ps) => {
         const d = echarts.time.format(ps[0].axisValue, '{yyyy}-{MM}-{dd}');
-        const lines = ps.filter((p) => p.seriesType === 'line').map((p) => `${p.marker}${p.seriesName}：<b>${p.seriesIndex === 0 ? fmtSeries(res.trigger_series, p.value[1]) : fmtSeries(tk, p.value[1])}</b>`);
+        const lines = ps.filter((p) => p.seriesType === 'line').map((p) => `${p.marker}${p.seriesName}：<b>${fmtSeries(p.seriesId, p.value[1])}</b>`);
         return [d, ...lines].join('<br>');
       },
     },
-    xAxis: [
-      { type: 'time', gridIndex: 0, ...ax, axisLabel: { show: false }, splitLine: { show: false } },
-      { type: 'time', gridIndex: 1, ...ax, splitLine: { show: false } },
-    ],
-    yAxis: [
-      { type: 'value', gridIndex: 0, scale: true, ...ax, splitNumber: 3 },
-      { type: years > 8 ? 'log' : 'value', gridIndex: 1, scale: true, ...ax, splitNumber: 3 },
-    ],
     dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1] },
-      { type: 'slider', xAxisIndex: [0, 1], bottom: 6, height: 22, borderColor: css('--border'), textStyle: { color: css('--text-3') },
+      { type: 'inside', xAxisIndex: all },
+      { type: 'slider', xAxisIndex: all, bottom: 6, height: 22, borderColor: css('--border'), textStyle: { color: css('--text-3') },
         fillerColor: shade, dataBackground: { lineStyle: { color: css('--text-3') }, areaStyle: { color: css('--surface-2') } } },
-    ],
-    series: [
-      { name: nameOf(res.trigger_series), type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: tRows, showSymbol: false, sampling: 'lttb',
-        lineStyle: { width: 1.5, color: accent }, itemStyle: { color: accent },
-        markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined },
-      { name: nameOf(tk), type: 'line', xAxisIndex: 1, yAxisIndex: 1, data: gRows, showSymbol: false, sampling: 'lttb',
-        lineStyle: { width: 1.5, color: accent2 }, itemStyle: { color: accent2 },
-        markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined },
-      ...(isPoint ? [
-        { name: '事件', type: 'scatter', xAxisIndex: 0, yAxisIndex: 0, data: ptsTrig, symbolSize: 8,
-          itemStyle: { color: accent, borderColor: css('--surface'), borderWidth: 1.5 }, z: 5, tooltip: { show: false } },
-        { name: '事件（標的）', type: 'scatter', xAxisIndex: 1, yAxisIndex: 1, data: ptsTarg, symbolSize: 7,
-          itemStyle: { color: accent2, borderColor: css('--surface'), borderWidth: 1.5 }, z: 5, tooltip: { show: false } },
-      ] : []),
     ],
   }, true);
   state.charts.main = chart;
@@ -667,6 +692,13 @@ async function boot() {
   renderTargets(['SPX', 'TAIEX']);
   renderRules();
 
+  await routeFromHash();
+  // a pasted scenario link or back/forward changes the hash (our own replaceState does not fire this)
+  window.addEventListener('hashchange', routeFromHash);
+}
+
+/** Show the scenario named in the URL hash: #id=<built-in>[&t=TARGET] or #s=<base64url JSON>. */
+async function routeFromHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   state.target = p.get('t');
   if (p.get('s')) {

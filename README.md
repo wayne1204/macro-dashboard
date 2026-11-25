@@ -199,8 +199,12 @@ which reads pos 81 instead of 79). With the reference last prices substituted, `
   `minmax(250px, 1fr)` grid, down to about 400px (the episode table scrolls horizontally). Numbers are tabular.
 - Light and dark mode follow `prefers-color-scheme`. The 「黑色版／白色版」 button in the header overrides
   that choice and remembers it in `localStorage`.
-- The backtest chart draws the trigger series and the target as **two stacked panels on a shared time
-  axis**, with the episodes shaded in both. Two y-scales in one plot (a dual axis) are easy to misread.
+- The backtest chart stacks **one panel per trigger series** (up to three, e.g. VIX and 美元) and the target
+  at the bottom, all on a shared time axis, with episodes shaded or marked in every panel. Two y-scales in
+  one plot (a dual axis) are easy to misread. The episode table likewise has one column per trigger
+  series: its value on the event date, or its move for interval scenarios. The engine stores these in
+  `episode.trigger.by_series`.
+- The page follows the URL hash, so a pasted scenario link or the back/forward buttons switch scenarios.
 - Custom scenarios: the trigger type, series and parameters (defaults per type), up to three rules joined
   with AND/OR (plus "within N days" for AND), the date range, targets, horizons, anchor and cooldown.
   The scenario is stored in the URL hash (`#s=` base64url JSON) and can be downloaded with 「另存 YAML」.
