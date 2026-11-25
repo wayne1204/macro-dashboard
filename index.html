@@ -27,6 +27,38 @@
   <main class="wrap">
     <section aria-label="五大指標" class="cards" id="cards"></section>
 
+    <section class="corr" id="correlation" aria-labelledby="corr-title" hidden>
+      <div class="bt-head">
+        <h2 id="corr-title">指標相關性</h2>
+        <p class="muted">五大指標每日變動的相關係數（價格用對數報酬，殖利率用基點變動）。+1 代表同漲同跌，−1 代表一漲一跌，接近 0 代表無關。</p>
+      </div>
+      <div class="corr-top">
+        <div class="panel corr-matrix-panel">
+          <div class="corr-head">
+            <h3>相關係數矩陣</h3>
+            <div class="tabs" role="tablist" aria-label="期間" id="corr-tabs"></div>
+          </div>
+          <div id="corr-matrix" role="img" aria-label="五大指標相關係數熱力圖"></div>
+          <p class="muted small" id="corr-matrix-note" style="margin:0"></p>
+        </div>
+        <div class="panel corr-table-panel">
+          <h3>12 個月滾動相關：目前 vs 歷史</h3>
+          <div class="table-wrap flat"><table class="eps corr-table" id="corr-table"></table></div>
+          <p class="muted small" style="margin:6px 0 0">「20 年分位」＝目前值高於過去 20 年中多少比例的時間；≥ 90% 或 ≤ 10% 標為偏高／偏低。</p>
+        </div>
+      </div>
+      <div class="panel chart-panel">
+        <h3>12 個月滾動相關（252 個交易日）</h3>
+        <div class="legend">
+          <span><i id="corr-leg-line"></i>滾動相關係數</span>
+          <span><i class="dash"></i>20 年平均</span>
+          <span><i id="corr-leg-dot" class="box"></i>目前值</span>
+        </div>
+        <div id="corr-rolling" role="img" aria-label="十組指標的 12 個月滾動相關走勢"></div>
+      </div>
+      <p class="footnote">相關性會隨市場環境改變，12 個月滾動值也會落後於實際變化；相關不代表因果。</p>
+    </section>
+
     <section class="bt" id="backtest" aria-labelledby="bt-title">
       <div class="bt-head">
         <h2 id="bt-title">情境回測</h2>

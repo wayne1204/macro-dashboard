@@ -2,7 +2,7 @@
 // Run every scenarios/*.yaml and write data/backtests/{id}.json + index.json.
 import fs from 'node:fs';
 import path from 'node:path';
-import { runScenario } from '../engine/index.js';
+import { runScenario, correlationAnalysis } from '../engine/index.js';
 import { ROOT, DATA, loadMeta, loadStore, loadScenarioFile, stringifyRounded } from './lib.mjs';
 
 const dir = path.join(ROOT, 'scenarios');
@@ -34,4 +34,19 @@ const ORDER = ['tnx-rapid-rise', 'tnx-rapid-fall', 'vix-spike-30', 'vix-calm-15'
   'oil-shock', 'oil-crash', 'gold-up-stocks-down', 'risk-off-sync', 'vix-dxy-high'];
 index.sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99) || a.id.localeCompare(b.id));
 fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ generated_at: new Date().toISOString(), scenarios: index }, null, 2) + '\n');
+
+// correlation analysis of the five dashboard indicators -> data/correlation.json
+try {
+  const keys = ['VIX', 'DXY', 'OIL', 'GOLD', 'TNX'];
+  const store = Object.fromEntries(keys.map((k) => [k, JSON.parse(fs.readFileSync(path.join(DATA, 'series', `${k}.json`), 'utf8'))]));
+  const corr = correlationAnalysis(store, keys, meta, { window: 252, years: [1, 5, 20], historyYears: 20, sampleEvery: 5 });
+  corr.generated_at = new Date().toISOString();
+  fs.writeFileSync(path.join(DATA, 'correlation.json'), stringifyRounded(corr, 3) + '\n');
+  const s = corr.stats;
+  console.log(`correlation            ${Object.keys(s).length} pairs, ${corr.rolling.dates.length} points  ` +
+    Object.entries(s).filter(([, v]) => v.percentile >= 90 || v.percentile <= 10).map(([k, v]) => `${k} ${v.now.toFixed(2)} (${Math.round(v.percentile)}%)`).join(', '));
+} catch (e) {
+  failed++;
+  console.error(`!! correlation: ${e.message}`);
+}
 process.exit(failed ? 1 : 0);

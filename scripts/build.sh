@@ -9,7 +9,7 @@ mkdir -p dist/data
 cp index.html app.js style.css series.yaml dist/
 cp -R engine vendor scenarios dist/
 cp -R data/series data/backtests dist/data/
-cp data/ytd.json data/summary.json dist/data/
+cp data/ytd.json data/summary.json data/correlation.json dist/data/
 cat > dist/_headers <<'H'
 /data/*
   Cache-Control: public, max-age=0, must-revalidate

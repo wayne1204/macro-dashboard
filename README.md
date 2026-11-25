@@ -51,6 +51,7 @@ engine/                backtest engine: dependency-free ES modules (Node + brows
   series.js            rows→series, slicing, calendar alignment, date lookup
   triggers.js          trigger registry (pure functions) + UI parameter schema
   scenario.js          runScenario: episodes → per-target metrics → aggregates/baselines
+  correlation.js       daily-change correlations: matrices, rolling windows, percentiles
   stats.js describe.js yaml.js
 scenarios/*.yaml       the ten built-in scenarios
 scripts/precompute.mjs run every scenario → data/backtests/{id}.json + index.json
@@ -102,6 +103,21 @@ For each card: `first`, `last`, `min/minDate`, `max/maxDate` (ties go to the ear
 `ytd = (last/first − 1)·100` (1 decimal, rounded half up), `pos = round((last − min)/(max − min)·100)`
 (50 if flat). Zones: `pos ≥ 80` 接近今年高點, `pos ≤ 20` 接近今年低點, otherwise 今年區間中段. The headline groups
 the short names by zone in the order high, low, mid, and omits empty groups.
+
+## Indicator correlation (指標相關性)
+
+`engine/correlation.js` computes correlations of **daily changes** among the five indicators: log returns
+for prices, bp changes for the 10Y yield, on their common trading dates. `scripts/precompute.mjs` writes
+`data/correlation.json` with:
+
+- correlation matrices over the last 1, 5 and 20 years;
+- 252-day (12-month) rolling correlations for all 10 pairs over 20 years, thinned to every 5th day for
+  the chart, with the latest point always kept;
+- per-pair stats from the daily rolling series: the current value, 3 months ago, 1 year ago, the 20-year
+  mean, min and max with their dates, and the current value's percentile within the 20 years.
+
+The dashboard shows a heatmap (with a period switch), a table that flags pairs at a 20-year high or low
+(or at or past the 90th/10th percentile), and small-multiple rolling charts.
 
 ## Scenarios
 
