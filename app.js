@@ -1,0 +1,681 @@
+// 市場五大儀表板 — front end (plain JS + ECharts). The backtest engine is the
+// same module the Node precompute uses, so custom scenarios run in the browser.
+import { runScenario, PARAMS, toYAML, normalizeRule } from './engine/index.js';
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+};
+
+const state = {
+  summary: null,
+  meta: {},            // registry by key
+  registry: [],
+  scenarios: [],       // built-in index
+  cache: new Map(),    // series key -> rows promise
+  result: null,
+  target: null,
+  sort: { key: 'start', dir: 1 },
+  builtinId: null,
+  extras: null,        // include/exclude windows + labels carried over from a built-in
+  charts: {},
+};
+
+// ---------------------------------------------------------------------------
+// formatting
+// ---------------------------------------------------------------------------
+const decimalsOf = (fmt) => (fmt && fmt.includes('.') ? fmt.split('.')[1].length : 0);
+function fmtNum(v, decimals = 2, thousands = false) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  return v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: thousands });
+}
+function fmtSeries(key, v) {
+  const f = state.meta[key]?.format ?? '0.00';
+  return fmtNum(v, decimalsOf(f), f.includes(','));
+}
+const fmtPct = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? '' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}%`);
+const signCls = (x) => (x === null || x === undefined ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '');
+const mmdd = (d) => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '');
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const nameOf = (k) => state.meta[k]?.name_zh ?? k;
+const fmtMove = (m, unit) => (m === null || m === undefined ? '—' : unit === 'bp' ? `${m > 0 ? '+' : m < 0 ? '−' : ''}${Math.abs(Math.round(m))} bp` : fmtPct(m));
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.json();
+}
+function loadSeries(key) {
+  if (!state.cache.has(key)) state.cache.set(key, getJSON(`data/series/${key}.json`));
+  return state.cache.get(key);
+}
+
+// ---------------------------------------------------------------------------
+// header + cards
+// ---------------------------------------------------------------------------
+function renderHeader(s) {
+  $('#subtitle').textContent = `每個指標的範圍是 ${s.year} 年至今的最低到最高。Oil 看成本、DXY 看資金、VIX 看情緒、Gold 看避險、Yield 看利率。`;
+  $('#headline').textContent = s.headline_zh;
+  $('#updated').textContent = s.updated_tw ? `更新時間：${s.updated_tw}（台北時間）` : '';
+}
+
+function renderCards(s) {
+  const root = $('#cards');
+  root.replaceChildren();
+  for (const c of s.indicators) {
+    const thousands = c.key === 'GOLD';
+    const f = (v) => fmtNum(v, c.decimals, thousands);
+    const span = c.max - c.min;
+    const pos = span ? ((c.last - c.min) / span) * 100 : 50;
+    const firstPos = span ? ((c.first - c.min) / span) * 100 : 50;
+    const spark = h('div', { class: 'spark', role: 'img', 'aria-label': `${c.name_zh} 今年每日收盤走勢` });
+    const unit = c.unit === '%' ? '%' : c.unit;
+    const card = h('article', { class: 'card', 'aria-label': c.name_zh },
+      h('div', { class: 'card-top' },
+        h('div', {}, h('div', { class: 'card-name', text: c.name_zh }), h('div', { class: 'card-look', text: c.look_zh })),
+        h('span', { class: `pill ${c.zone}`, text: c.zone_zh })),
+      h('div', { class: 'big' }, f(c.last), h('span', { class: 'unit', text: unit })),
+      h('div', { class: 'card-sub' },
+        h('span', {}, '今年以來 ', h('b', { class: signCls(c.ytd), text: `${c.ytd > 0 ? '+' : ''}${c.ytd.toFixed(1)}%` })),
+        h('span', {}, '位於區間 ', h('b', { text: `${c.pos}%` }))),
+      h('div', { class: 'range', role: 'img', 'aria-label': `今年區間 ${f(c.min)} 到 ${f(c.max)}，目前位於 ${c.pos}%，年初 ${f(c.first)}` },
+        h('div', { class: 'track' }),
+        h('div', { class: 'fill', style: `width:${pos}%` }),
+        h('div', { class: 'tick', style: `left:${firstPos}%`, title: `年初 ${f(c.first)}` }),
+        h('div', { class: 'dot', style: `left:${pos}%` })),
+      h('div', { class: 'range-labels' },
+        h('span', { text: `低 ${f(c.min)} (${mmdd(c.minDate)})` }),
+        h('span', { text: `高 ${f(c.max)} (${mmdd(c.maxDate)})` })),
+      spark,
+      h('div', { class: 'spark-dates' }, h('span', { class: 'sd0' }), h('span', { class: 'sd1' })),
+      h('p', { class: 'interp', text: c.interpretation_zh, style: 'margin:0' }));
+    root.append(card);
+    card._spark = { el: spark, c, f };
+  }
+}
+
+async function renderSparks() {
+  const ytd = await getJSON('data/ytd.json');
+  for (const card of document.querySelectorAll('.card')) {
+    const { el, c, f } = card._spark;
+    const rows = ytd[c.key]?.rows ?? [];
+    if (!rows.length) continue;
+    $('.sd0', card).textContent = mmdd(rows[0][0]);
+    $('.sd1', card).textContent = mmdd(rows[rows.length - 1][0]);
+    const chart = echarts.getInstanceByDom(el) ?? echarts.init(el, null, { renderer: 'svg' });
+    const last = rows[rows.length - 1];
+    const mk = (d, v, color, size = 8) => ({ coord: [d, v], symbol: 'circle', symbolSize: size, itemStyle: { color, borderColor: css('--surface'), borderWidth: 2 }, label: { show: false } });
+    chart.setOption({
+      animation: false,
+      grid: { left: 4, right: 6, top: 6, bottom: 4 },
+      xAxis: { type: 'category', data: rows.map((r) => r[0]), show: false, boundaryGap: false },
+      yAxis: { type: 'value', show: false, scale: true },
+      tooltip: {
+        trigger: 'axis', confine: true, axisPointer: { type: 'line', lineStyle: { color: css('--text-3') } },
+        backgroundColor: css('--surface'), borderColor: css('--border'), textStyle: { color: css('--text'), fontSize: 12 },
+        formatter: (p) => `${p[0].axisValue}<br><b>${f(p[0].value)}</b>`,
+      },
+      series: [{
+        type: 'line', data: rows.map((r) => r[1]), showSymbol: false, smooth: false,
+        lineStyle: { width: 1.5, color: css('--accent') }, itemStyle: { color: css('--accent') },
+        areaStyle: { color: css('--shade') },
+        markPoint: {
+          silent: true, animation: false,
+          data: [mk(c.minDate, c.min, css('--green')), mk(c.maxDate, c.max, css('--amber')), mk(last[0], last[1], css('--accent'), 10)],
+        },
+      }],
+    }, true);
+    state.charts[`spark-${c.key}`] = chart;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// builder
+// ---------------------------------------------------------------------------
+const indicatorKeys = () => state.registry.filter((s) => (s.roles ?? []).includes('indicator') && s.n > 0).map((s) => s.key);
+const targetKeys = () => state.registry.filter((s) => (s.roles ?? []).includes('target') && s.n > 0).map((s) => s.key);
+
+function defaultRule(type = 'above', series = 'VIX') {
+  const p = { type, series };
+  for (const f of PARAMS[type].params) p[f.key] = f.def;
+  return p;
+}
+let rules = [defaultRule()];
+
+function renderRules() {
+  const root = $('#rules');
+  root.replaceChildren();
+  rules.forEach((r, i) => {
+    const schema = PARAMS[r.type];
+    const typeSel = h('select', { 'aria-label': '觸發類型', onchange: (e) => { rules[i] = { ...defaultRule(e.target.value, r.series) }; renderRules(); } },
+      Object.entries(PARAMS).map(([k, v]) => h('option', { value: k, selected: k === r.type, text: v.label_zh })));
+    const serSel = h('select', { 'aria-label': '序列', onchange: (e) => { r.series = e.target.value; } },
+      indicatorKeys().map((k) => h('option', { value: k, selected: k === r.series, text: nameOf(k) })));
+    const fields = schema.params.filter((f) => !(f.key === 'window' && r.type === 'percentile' && r.mode === 'ytd')).map((f) => {
+      const v = r[f.key] ?? f.def;
+      if (f.type === 'bool') {
+        return h('label', { class: 'field check' }, h('input', { type: 'checkbox', checked: !!v, onchange: (e) => { r[f.key] = e.target.checked; } }), h('span', { text: f.label_zh }));
+      }
+      if (f.type === 'select') {
+        return h('label', { class: 'field' }, h('span', { text: f.label_zh }),
+          h('select', { onchange: (e) => { r[f.key] = e.target.value; if (f.key === 'mode') renderRules(); } },
+            f.options.map(([val, lab]) => h('option', { value: val, selected: val === v, text: lab }))));
+      }
+      return h('label', { class: 'field' }, h('span', { text: f.label_zh }),
+        h('input', { type: 'number', step: f.step ?? 'any', value: v, onchange: (e) => { r[f.key] = e.target.value === '' ? f.def : Number(e.target.value); } }));
+    });
+    root.append(h('div', { class: 'rule' },
+      h('div', { class: 'rule-head' }, h('span', { text: `規則 ${i + 1}` }),
+        i > 0 ? h('button', { type: 'button', class: 'btn ghost small', text: '移除', onclick: () => { rules.splice(i, 1); renderRules(); } }) : null),
+      h('div', { class: 'rule-grid' },
+        h('label', { class: 'field' }, h('span', { text: '類型' }), typeSel),
+        h('label', { class: 'field' }, h('span', { text: '序列' }), serSel),
+        ...fields)));
+  });
+  $('#add-rule').hidden = rules.length >= 3;
+  $('#join-wrap').hidden = rules.length < 2;
+  $('#within-wrap').hidden = rules.length < 2 || $('#join').value !== 'all';
+}
+
+function renderTargets(selected) {
+  const root = $('#target-boxes');
+  root.replaceChildren(...targetKeys().map((k) => h('label', { class: 'chip' },
+    h('input', { type: 'checkbox', value: k, checked: selected.includes(k) }), nameOf(k))));
+}
+
+/** Clean a rule for output: drop params irrelevant to the type/mode and default-false flags. */
+function cleanRule(r) {
+  const out = { type: r.type, series: r.series };
+  for (const f of PARAMS[r.type].params) {
+    let v = r[f.key] ?? f.def;
+    if (f.key === 'window' && r.type === 'percentile' && r.mode === 'ytd') continue;
+    if (f.type === 'bool' && !v) continue;
+    if (f.key === 'min_days' && v <= 1) continue;
+    out[f.key] = v;
+  }
+  return out;
+}
+
+function readBuilder() {
+  const trig = rules.length === 1 ? cleanRule(rules[0]) : (() => {
+    const t = { [$('#join').value]: rules.map(cleanRule) };
+    const w = Number($('#within').value);
+    if ($('#join').value === 'all' && w > 0) t.within = w;
+    return t;
+  })();
+  const targets = [...document.querySelectorAll('#target-boxes input:checked')].map((x) => x.value);
+  const horizons = $('#horizons').value.split(/[,\s，]+/).map(Number).filter((x) => Number.isInteger(x) && x > 0);
+  const sc = {
+    id: 'custom',
+    name_zh: state.extras?.name_zh ? `${state.extras.name_zh}（自訂）` : '自訂情境',
+    since: $('#since').value || null,
+    until: $('#until').value || null,
+    trigger: trig,
+    targets: targets.length ? targets : ['SPX'],
+    horizons: horizons.length ? horizons : [5, 21, 63, 126],
+    anchor: $('#anchor').value,
+    cooldown: Number($('#cooldown').value) || 0,
+  };
+  // A built-in's manual windows and labels only make sense for the same trigger
+  // (same types and series); drop them once the rules change shape.
+  if (state.extras && state.extras.sig === ruleSig(rules)) {
+    for (const k of ['include_windows', 'exclude_windows', 'labels']) if (state.extras[k] && Object.keys(state.extras[k]).length) sc[k] = state.extras[k];
+  } else if (state.extras) {
+    sc.name_zh = '自訂情境';
+  }
+  return sc;
+}
+
+const ruleSig = (rs) => rs.map((r) => `${r.type}:${r.series}`).join('|');
+
+/** Populate the form from a scenario. Returns false if the trigger is too complex for the form. */
+function fillBuilder(sc) {
+  let t;
+  try { t = normalizeRule(sc.trigger); } catch { return false; }
+  const prim = (r) => { try { const n = normalizeRule(r); return PARAMS[n.type] ? n : null; } catch { return null; } };
+  let rs, join = 'all', within = 0;
+  if (PARAMS[t.type]) rs = [t];
+  else if ((t.type === 'all' || t.type === 'any') && t.rules.length <= 3 && t.rules.every(prim)) {
+    rs = t.rules.map(prim); join = t.type; within = t.within ?? 0;
+  } else return false;
+  rules = rs.map((r) => ({ ...defaultRule(r.type, r.series), ...r }));
+  // a combinator's as_point applies to the result; carry it onto rule 1 so the shape is kept
+  if (t.as_point && rules.length > 1) rules[0].as_point = rules[0].as_point ?? true;
+  $('#join').value = join;
+  $('#within').value = within;
+  $('#since').value = sc.since ?? '';
+  $('#until').value = sc.until ?? '';
+  $('#horizons').value = (sc.horizons ?? [5, 21, 63, 126]).join(', ');
+  $('#anchor').value = sc.anchor ?? 'end';
+  $('#cooldown').value = sc.cooldown ?? 0;
+  renderTargets(sc.targets ?? ['SPX']);
+  renderRules();
+  if (state.extras) state.extras.sig = ruleSig(rules);
+  return true;
+}
+
+// URL hash: #id=<builtin> or #s=<base64url(JSON)>
+const b64enc = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+function setHash(obj) {
+  const p = new URLSearchParams(obj);
+  history.replaceState(null, '', `#${p.toString()}`);
+}
+
+// ---------------------------------------------------------------------------
+// running
+// ---------------------------------------------------------------------------
+async function runCustom(sc) {
+  const msg = $('#builder-msg');
+  msg.textContent = '計算中…';
+  try {
+    const keys = new Set([...seriesKeysOf(sc.trigger), ...sc.targets]);
+    const store = {};
+    await Promise.all([...keys].map(async (k) => { store[k] = await loadSeries(k); }));
+    const t0 = performance.now();
+    const res = runScenario(sc, store, state.meta);
+    msg.textContent = `完成（${Math.round(performance.now() - t0)} ms，瀏覽器端計算）`;
+    state.builtinId = null;
+    $('#scenario-picker').value = '';
+    setHash({ s: b64enc(JSON.stringify(sc)), t: state.target && sc.targets.includes(state.target) ? state.target : sc.targets[0] });
+    showResult(res);
+  } catch (e) {
+    msg.textContent = '';
+    $('#result').replaceChildren(h('p', { class: 'error', text: `無法計算：${e.message}` }));
+  }
+}
+
+function seriesKeysOf(rule, out = new Set()) {
+  if (Array.isArray(rule)) { rule.forEach((r) => seriesKeysOf(r, out)); return out; }
+  if (!rule || typeof rule !== 'object') return out;
+  if (rule.series) out.add(rule.series);
+  for (const k of ['all', 'any', 'rules']) if (rule[k]) seriesKeysOf(rule[k], out);
+  if (rule.not) seriesKeysOf(rule.not, out);
+  return out;
+}
+
+async function loadBuiltin(id, target) {
+  const entry = state.scenarios.find((s) => s.id === id) ?? state.scenarios[0];
+  if (!entry) return;
+  state.builtinId = entry.id;
+  $('#scenario-picker').value = entry.id;
+  $('#result').replaceChildren(h('p', { class: 'muted', text: '載入中…' }));
+  const res = await getJSON(entry.file);
+  const sc = res.scenario;
+  state.extras = { name_zh: sc.name_zh, include_windows: sc.include_windows, exclude_windows: sc.exclude_windows, labels: sc.labels };
+  const ok = fillBuilder(sc);
+  $('#builder-msg').textContent = ok ? (sc.include_windows?.length ? `已載入「${sc.name_zh}」，沿用其 ${sc.include_windows.length} 段手動區段與標籤。` : `已載入「${sc.name_zh}」。`) : '此情境的規則較複雜，無法以表單編輯。';
+  if (target && sc.targets.includes(target)) state.target = target;
+  setHash({ id: entry.id, ...(state.target && sc.targets.includes(state.target) ? { t: state.target } : {}) });
+  showResult(res);
+}
+
+// ---------------------------------------------------------------------------
+// results
+// ---------------------------------------------------------------------------
+function showResult(res) {
+  state.result = res;
+  const targets = res.scenario.targets ?? ['SPX'];
+  if (!targets.includes(state.target)) state.target = targets[0];
+  renderResult();
+}
+
+function renderResult() {
+  const res = state.result, tk = state.target;
+  const root = $('#result');
+  const agg = res.aggregates[tk];
+  const isPoint = res.shape === 'point';
+  const cur = res.current;
+  const badge = h('span', { class: `badge ${cur.active ? 'on' : ''}` },
+    cur.active ? '● 目前符合' : '○ 目前不符合',
+    cur.active && cur.episode !== null ? h('a', { href: `#ep-${cur.episode}`, text: '（查看這一段）', onclick: (e) => { e.preventDefault(); flashRow(cur.episode); } }) : null);
+  const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': '標的' },
+    (res.scenario.targets ?? []).map((k) => h('button', {
+      class: 'tab', role: 'tab', 'aria-selected': String(k === tk), text: nameOf(k),
+      onclick: () => {
+        state.target = k;
+        const p = new URLSearchParams(location.hash.slice(1)); p.set('t', k); history.replaceState(null, '', `#${p}`);
+        renderResult();
+      },
+    })));
+
+  root.replaceChildren(
+    h('div', { class: 'res-head' },
+      h('div', { class: 'res-title' }, h('h3', { text: res.name_zh }), badge),
+      h('p', { class: 'muted', style: 'margin:0', text: `${res.summary_zh}資料至 ${res.last_date}。` }),
+      tabs),
+    renderTiles(res, agg, isPoint),
+    h('div', { class: 'panel chart-panel' },
+      h('h3', { text: `${nameOf(res.trigger_series)} 與 ${nameOf(tk)}` }),
+      h('div', { class: 'legend' },
+        h('span', {}, h('i', { style: `background:${css('--accent')}` }), nameOf(res.trigger_series), '（上）'),
+        h('span', {}, h('i', { style: `background:${css('--accent-2')}` }), nameOf(tk), '（下）'),
+        isPoint ? h('span', {}, h('i', { class: 'box', style: `background:${css('--accent')};border-radius:50%;width:9px;height:9px` }), '事件')
+          : h('span', {}, h('i', { class: 'box', style: `background:${css('--shade')};border:1px solid ${css('--accent')}` }), '情境期間')),
+      h('div', { id: 'main-chart', role: 'img', 'aria-label': '觸發序列與標的走勢圖，情境期間以陰影標示' })),
+    h('div', { class: 'panel chart-panel' },
+      h('h3', { text: `之後報酬分布：${nameOf(tk)}` }),
+      h('div', { class: 'legend' },
+        h('span', {}, h('i', { class: 'box', style: `background:${css('--shade')};border:1px solid ${css('--accent')}` }), '四分位箱'),
+        h('span', {}, h('i', { class: 'box', style: `background:${css('--accent-2')};border-radius:50%;width:8px;height:8px` }), '每次結果'),
+        h('span', {}, h('i', { style: `background:${css('--text-2')}` }), '基準中位數（所有交易日）')),
+      h('div', { id: 'dist-chart', role: 'img', 'aria-label': '各天期之後報酬的分布與基準中位數' })),
+    renderTable(res, tk, isPoint),
+    h('p', { class: 'footnote', text: '樣本只有幾次，而且每次背景不同，只能當參考，不代表之後會重演。空白表示還沒滿那段時間。n < 5 的結果僅供參考。' }));
+  drawMain(res, tk);
+  drawDist(res, tk);
+}
+
+function renderTiles(res, agg, isPoint) {
+  const tiles = [];
+  for (const hz of res.scenario.horizons ?? Object.keys(agg.horizons)) {
+    const s = agg.horizons[hz];
+    if (!s) continue;
+    const dim = s.n < 5;
+    tiles.push(h('div', { class: `tile ${dim ? 'dim' : ''}`, title: dim ? 'n < 5，僅供參考' : '' },
+      h('div', { class: 'tile-h' }, h('span', { text: `之後 ${hz} 日` }), h('span', { text: `n = ${s.n}` })),
+      h('div', { class: 'tile-pair' },
+        h('div', {},
+          h('div', { class: 'tile-val', text: s.hit_rate === null ? '—' : `${Math.round(s.hit_rate)}%` }),
+          h('div', { class: 'tile-base', text: `勝率 · 基準 ${s.baseline.hit_rate === null ? '—' : Math.round(s.baseline.hit_rate) + '%'}` })),
+        h('div', {},
+          h('div', { class: `tile-val ${signCls(s.median)}`, text: fmtPct(s.median) || '—' }),
+          h('div', { class: 'tile-base', text: `中位數 · 基準 ${fmtPct(s.baseline.median) || '—'}` })))));
+  }
+  if (!isPoint && agg.during) {
+    const d = agg.during, dim = d.n < 5;
+    tiles.push(h('div', { class: `tile ${dim ? 'dim' : ''}` },
+      h('div', { class: 'tile-h' }, h('span', { text: '期間內下跌次數' }), h('span', { text: `n = ${d.n}` })),
+      h('div', { class: 'tile-val', text: `${d.negative} / ${d.n}` }),
+      h('div', { class: 'tile-base', text: `期間報酬中位數 ${fmtPct(d.median)}` })));
+    tiles.push(h('div', { class: `tile ${dim ? 'dim' : ''}` },
+      h('div', { class: 'tile-h' }, h('span', { text: '期間內最大回檔中位數' }), h('span', { text: `n = ${d.n}` })),
+      h('div', { class: `tile-val ${signCls(d.maxdd_median)}`, text: fmtPct(d.maxdd_median) }),
+      h('div', { class: 'tile-base', text: `最深 ${fmtPct(d.maxdd_worst)}` })));
+  }
+  return h('div', { class: 'tiles' }, tiles);
+}
+
+function columns(res, tk, isPoint) {
+  const hs = res.scenario.horizons ?? [];
+  const ts = res.trigger_series;
+  const cols = [
+    { key: 'label', label: '背景', l: true, get: (e) => e.label, show: (e) => e.label ?? '—' },
+    { key: 'start', label: isPoint ? '日期' : '開始', l: true, get: (e) => e.start, show: (e) => e.start },
+  ];
+  if (!isPoint) cols.push({ key: 'end', label: '結束', l: true, get: (e) => e.end, show: (e) => e.end });
+  if (!isPoint) cols.push({ key: 'days', label: '交易日', get: (e) => e.days, show: (e) => e.days });
+  if (isPoint) {
+    cols.push({ key: 'tv', label: `${nameOf(ts)}`, get: (e) => e.trigger.start, show: (e) => fmtSeries(ts, e.trigger.start) });
+  } else {
+    cols.push({ key: 'ts', label: '起點', get: (e) => e.trigger.start, show: (e) => fmtSeries(ts, e.trigger.start) });
+    cols.push({ key: 'te', label: '終點', get: (e) => e.trigger.end, show: (e) => fmtSeries(ts, e.trigger.end) });
+    cols.push({ key: 'mv', label: '變動', get: (e) => e.trigger.move, show: (e) => fmtMove(e.trigger.move, e.trigger.move_unit), sign: true });
+    cols.push({ key: 'rd', label: '期間報酬', get: (e) => e.targets[tk]?.ret_during ?? null, pct: true });
+    cols.push({ key: 'dd', label: '期間最大回檔', get: (e) => e.targets[tk]?.maxdd_during ?? null, pct: true });
+  }
+  for (const hz of hs) cols.push({ key: `a${hz}`, label: `之後 ${hz}d`, get: (e) => e.targets[tk]?.[`ret_after_${hz}`] ?? null, pct: true });
+  cols.push({ key: 'now', label: '至今', get: (e) => e.targets[tk]?.to_now ?? null, pct: true });
+  return cols;
+}
+
+function renderTable(res, tk, isPoint) {
+  const cols = columns(res, tk, isPoint);
+  const idx = res.episodes.map((_, i) => i);
+  const col = cols.find((c) => c.key === state.sort.key) ?? cols[1];
+  idx.sort((a, b) => {
+    const x = col.get(res.episodes[a]), y = col.get(res.episodes[b]);
+    if (x === null || x === undefined) return 1;
+    if (y === null || y === undefined) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * state.sort.dir;
+  });
+  const thead = h('tr', {}, cols.map((c) => h('th', {
+    class: c.l ? 'l' : '', scope: 'col', tabindex: 0,
+    'aria-sort': c.key === col.key ? (state.sort.dir > 0 ? 'ascending' : 'descending') : 'none',
+    onclick: () => sortBy(c.key), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBy(c.key); } },
+  }, c.label)));
+  const body = idx.map((i) => {
+    const e = res.episodes[i];
+    return h('tr', { id: `ep-${i}`, class: e.open ? 'open' : '' }, cols.map((c) => {
+      const v = c.get(e);
+      if (c.pct) return h('td', { class: signCls(v), text: v === null ? '' : fmtPct(v) });
+      const content = c.show(e);
+      const td = h('td', { class: `${c.l ? 'l' : ''} ${c.sign ? signCls(v) : ''}`, text: content });
+      if (c.key === 'start' && e.open) td.append(h('span', { class: 'tag', text: '進行中' }));
+      if (c.key === 'start' && e.manual) td.append(h('span', { class: 'tag', text: '手動', title: '由 include_windows 加入' }));
+      return td;
+    }));
+  });
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'eps' },
+    h('caption', { class: 'muted small', style: 'text-align:left;padding:8px 10px', text: `每一次的明細（${nameOf(tk)}，共 ${res.episodes.length} 次；點欄位標題排序）` }),
+    h('thead', {}, thead), h('tbody', {}, body)));
+}
+
+function sortBy(key) {
+  state.sort = state.sort.key === key ? { key, dir: -state.sort.dir } : { key, dir: 1 };
+  const old = $('.table-wrap');
+  const fresh = renderTable(state.result, state.target, state.result.shape === 'point');
+  old.replaceWith(fresh);
+  fresh.querySelector(`th[aria-sort="${state.sort.dir > 0 ? 'ascending' : 'descending'}"]`)?.focus();
+}
+
+function flashRow(i) {
+  const row = document.getElementById(`ep-${i}`);
+  if (!row) return;
+  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.classList.add('flash');
+  setTimeout(() => row.classList.remove('flash'), 2500);
+}
+
+function tooltipBase() {
+  return {
+    confine: true, backgroundColor: css('--surface'), borderColor: css('--border'),
+    textStyle: { color: css('--text'), fontSize: 12 },
+  };
+}
+function axisStyle() {
+  const c = css('--text-3');
+  return {
+    axisLine: { lineStyle: { color: css('--border') } }, axisTick: { show: false },
+    axisLabel: { color: c, fontSize: 11, hideOverlap: true },
+    splitLine: { lineStyle: { color: css('--border'), opacity: 0.6 } },
+  };
+}
+
+async function drawMain(res, tk) {
+  const el = $('#main-chart');
+  const [trig, targ] = await Promise.all([loadSeries(res.trigger_series), loadSeries(tk)]);
+  if (state.result !== res || state.target !== tk) return;
+  const from = res.window.start;
+  const tRows = trig.filter((r) => r[0] >= from && r[0] <= res.window.end);
+  const gRows = targ.filter((r) => r[0] >= from);
+  const years = (Date.parse(res.window.end) - Date.parse(from)) / 3.15e10;
+  const accent = css('--accent'), accent2 = css('--accent-2'), shade = css('--shade');
+  const isPoint = res.shape === 'point';
+  const areas = isPoint ? [] : res.episodes.map((e) => [{ xAxis: e.start }, { xAxis: e.end }]);
+  const ptsTrig = isPoint ? res.episodes.map((e) => [e.start, e.trigger.start]) : [];
+  const gMap = new Map(gRows);
+  const ptsTarg = isPoint ? res.episodes.map((e) => { const d = e.targets[tk]?.start; return d ? [d, gMap.get(d)] : null; }).filter(Boolean) : [];
+  const ax = axisStyle();
+  const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
+  const narrow = el.clientWidth < 500;
+  chart.setOption({
+    animation: false,
+    grid: [
+      { left: narrow ? 44 : 56, right: 16, top: 14, height: '36%' },
+      { left: narrow ? 44 : 56, right: 16, top: '50%', height: '33%' },
+    ],
+    axisPointer: { link: [{ xAxisIndex: 'all' }], lineStyle: { color: css('--text-3') } },
+    tooltip: {
+      ...tooltipBase(), trigger: 'axis',
+      formatter: (ps) => {
+        const d = echarts.time.format(ps[0].axisValue, '{yyyy}-{MM}-{dd}');
+        const lines = ps.filter((p) => p.seriesType === 'line').map((p) => `${p.marker}${p.seriesName}：<b>${p.seriesIndex === 0 ? fmtSeries(res.trigger_series, p.value[1]) : fmtSeries(tk, p.value[1])}</b>`);
+        return [d, ...lines].join('<br>');
+      },
+    },
+    xAxis: [
+      { type: 'time', gridIndex: 0, ...ax, axisLabel: { show: false }, splitLine: { show: false } },
+      { type: 'time', gridIndex: 1, ...ax, splitLine: { show: false } },
+    ],
+    yAxis: [
+      { type: 'value', gridIndex: 0, scale: true, ...ax, splitNumber: 3 },
+      { type: years > 8 ? 'log' : 'value', gridIndex: 1, scale: true, ...ax, splitNumber: 3 },
+    ],
+    dataZoom: [
+      { type: 'inside', xAxisIndex: [0, 1] },
+      { type: 'slider', xAxisIndex: [0, 1], bottom: 6, height: 22, borderColor: css('--border'), textStyle: { color: css('--text-3') },
+        fillerColor: shade, dataBackground: { lineStyle: { color: css('--text-3') }, areaStyle: { color: css('--surface-2') } } },
+    ],
+    series: [
+      { name: nameOf(res.trigger_series), type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: tRows, showSymbol: false, sampling: 'lttb',
+        lineStyle: { width: 1.5, color: accent }, itemStyle: { color: accent },
+        markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined },
+      { name: nameOf(tk), type: 'line', xAxisIndex: 1, yAxisIndex: 1, data: gRows, showSymbol: false, sampling: 'lttb',
+        lineStyle: { width: 1.5, color: accent2 }, itemStyle: { color: accent2 },
+        markArea: areas.length ? { silent: true, itemStyle: { color: shade }, data: areas } : undefined },
+      ...(isPoint ? [
+        { name: '事件', type: 'scatter', xAxisIndex: 0, yAxisIndex: 0, data: ptsTrig, symbolSize: 8,
+          itemStyle: { color: accent, borderColor: css('--surface'), borderWidth: 1.5 }, z: 5, tooltip: { show: false } },
+        { name: '事件（標的）', type: 'scatter', xAxisIndex: 1, yAxisIndex: 1, data: ptsTarg, symbolSize: 7,
+          itemStyle: { color: accent2, borderColor: css('--surface'), borderWidth: 1.5 }, z: 5, tooltip: { show: false } },
+      ] : []),
+    ],
+  }, true);
+  state.charts.main = chart;
+}
+
+function drawDist(res, tk) {
+  const el = $('#dist-chart');
+  const hs = res.scenario.horizons ?? [];
+  const agg = res.aggregates[tk];
+  const cats = hs.map((x) => `${x} 日`);
+  const box = [], pts = [], base = [];
+  hs.forEach((hz, i) => {
+    const s = agg.horizons[hz];
+    const vals = res.episodes.map((e) => e.targets[tk]?.[`ret_after_${hz}`]).filter((v) => v !== null && v !== undefined);
+    box.push(s.n ? [s.min, s.q1, s.median, s.q3, s.max] : [null, null, null, null, null]);
+    vals.forEach((v, j) => pts.push({ value: [i + ((j * 0.618) % 1 - 0.5) * 0.36, v], dim: s.n < 5 }));
+    base.push([i, s.baseline.median]);
+  });
+  const ax = axisStyle();
+  const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
+  chart.setOption({
+    animation: false,
+    grid: { left: 52, right: 16, top: 14, bottom: 30 },
+    tooltip: { ...tooltipBase(), trigger: 'item' },
+    xAxis: [{ type: 'category', data: cats, ...ax, splitLine: { show: false } },
+      { type: 'value', min: -0.5, max: hs.length - 0.5, show: false }],
+    yAxis: { type: 'value', ...ax, axisLabel: { ...ax.axisLabel, formatter: (v) => `${v}%` } },
+    series: [
+      { type: 'boxplot', data: box, itemStyle: { color: css('--shade'), borderColor: css('--accent'), borderWidth: 1.5 }, boxWidth: ['30%', '55%'],
+        tooltip: { formatter: (p) => { const s = agg.horizons[hs[p.dataIndex]]; return `之後 ${hs[p.dataIndex]} 日（n = ${s.n}${s.n < 5 ? '，僅供參考' : ''}）<br>中位數 ${fmtPct(s.median)}　平均 ${fmtPct(s.mean)}<br>最小 ${fmtPct(s.min)}　最大 ${fmtPct(s.max)}<br>基準中位數 ${fmtPct(s.baseline.median)}`; } } },
+      { type: 'scatter', xAxisIndex: 1, data: pts.map((p) => ({ value: p.value, itemStyle: { opacity: p.dim ? 0.35 : 0.85 } })), symbolSize: 7,
+        itemStyle: { color: css('--accent-2'), borderColor: css('--surface'), borderWidth: 1 },
+        tooltip: { formatter: (p) => fmtPct(p.value[1]) } },
+      { type: 'scatter', xAxisIndex: 1, data: base, symbol: 'rect', symbolSize: [46, 3], itemStyle: { color: css('--text-2') }, z: 6,
+        tooltip: { formatter: (p) => `基準中位數（所有交易日）${fmtPct(p.value[1])}` } },
+    ],
+  }, true);
+  state.charts.dist = chart;
+}
+
+// ---------------------------------------------------------------------------
+// YAML download / link
+// ---------------------------------------------------------------------------
+function saveYAML() {
+  const sc = readBuilder();
+  const id = state.builtinId ? `${state.builtinId}-custom` : 'custom-scenario';
+  const out = { id, name_zh: sc.name_zh, ...sc };
+  out.id = id;
+  const text = `# 由「市場五大儀表板」自訂情境匯出\n${toYAML(out)}`;
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/yaml' })), download: `${id}.yaml` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function copyLink() {
+  const sc = readBuilder();
+  setHash({ s: b64enc(JSON.stringify(sc)), t: state.target ?? sc.targets[0] });
+  try { await navigator.clipboard.writeText(location.href); $('#builder-msg').textContent = '已複製連結。'; }
+  catch { $('#builder-msg').textContent = '請從網址列複製連結。'; }
+}
+
+// ---------------------------------------------------------------------------
+// boot
+// ---------------------------------------------------------------------------
+function rerenderCharts() {
+  if (state.summary) renderSparks();
+  if (state.result) renderResult();
+}
+
+async function boot() {
+  try {
+    const [summary, reg, bt] = await Promise.all([
+      getJSON('data/summary.json'), getJSON('data/series/index.json'), getJSON('data/backtests/index.json'),
+    ]);
+    state.summary = summary;
+    state.registry = reg.series;
+    state.meta = Object.fromEntries(reg.series.map((s) => [s.key, s]));
+    state.scenarios = bt.scenarios;
+    renderHeader(summary);
+    renderCards(summary);
+    renderSparks();
+  } catch (e) {
+    $('#headline').textContent = `資料載入失敗：${e.message}（請先執行 python fetch.py 與 node scripts/precompute.mjs）`;
+    return;
+  }
+
+  const picker = $('#scenario-picker');
+  picker.replaceChildren(
+    h('option', { value: '', text: '（自訂情境）', disabled: true }),
+    ...state.scenarios.map((s) => h('option', { value: s.id, text: `${s.name_zh}（${s.n} 次${s.current_active ? '，目前符合' : ''}）` })));
+  picker.addEventListener('change', () => picker.value && loadBuiltin(picker.value, state.target));
+  $('#toggle-builder').addEventListener('click', () => {
+    const b = $('#builder'); b.hidden = !b.hidden;
+    $('#toggle-builder').setAttribute('aria-expanded', String(!b.hidden));
+  });
+  $('#add-rule').addEventListener('click', () => { if (rules.length < 3) { rules.push(defaultRule('rolling_change', 'DXY')); renderRules(); } });
+  $('#join').addEventListener('change', renderRules);
+  $('#builder').addEventListener('submit', (e) => { e.preventDefault(); runCustom(readBuilder()); });
+  $('#save-yaml').addEventListener('click', saveYAML);
+  $('#copy-link').addEventListener('click', copyLink);
+  renderTargets(['SPX', 'TAIEX']);
+  renderRules();
+
+  const p = new URLSearchParams(location.hash.slice(1));
+  state.target = p.get('t');
+  if (p.get('s')) {
+    try {
+      const sc = JSON.parse(b64dec(p.get('s')));
+      state.extras = sc.include_windows || sc.labels ? { name_zh: sc.name_zh?.replace(/（自訂）$/, ''), include_windows: sc.include_windows, exclude_windows: sc.exclude_windows, labels: sc.labels } : null;
+      fillBuilder(sc);
+      $('#builder').hidden = false;
+      $('#toggle-builder').setAttribute('aria-expanded', 'true');
+      await runCustom(sc);
+      return;
+    } catch (e) {
+      $('#builder-msg').textContent = `網址中的情境無法解析：${e.message}`;
+    }
+  }
+  await loadBuiltin(p.get('id') ?? state.scenarios[0]?.id, state.target);
+}
+
+let resizeT;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => Object.values(state.charts).forEach((c) => c && !c.isDisposed() && c.resize()), 120);
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rerenderCharts);
+
+boot();

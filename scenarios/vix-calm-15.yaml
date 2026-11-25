@@ -1,0 +1,12 @@
+id: vix-calm-15
+name_zh: VIX 長期低於 15
+description_zh: VIX 連續 21 個交易日以上低於 15，衡量平靜期結束後的表現
+since: null
+trigger:
+  type: below
+  series: VIX
+  value: 15
+  min_days: 21
+targets: [SPX, TAIEX, NDX]
+horizons: [5, 21, 63, 126]
+anchor: end

@@ -1,0 +1,13 @@
+id: tnx-rapid-fall
+name_zh: 10 年期殖利率快速下降
+description_zh: 殖利率從波段高點下降 0.6 個百分點以上（快速上升的鏡像）
+since: 2021-12-01
+trigger:
+  type: swing_fall
+  series: TNX
+  reversal: 0.40
+  min_move: 0.60
+  units: abs
+targets: [SPX, TAIEX, NDX, TLT]
+horizons: [5, 21, 63, 126]
+anchor: end

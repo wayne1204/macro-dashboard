@@ -1,0 +1,14 @@
+id: dxy-surge
+name_zh: 美元急升
+description_zh: DXY 21 個交易日內上漲 3% 以上（取第一天）
+since: null
+trigger:
+  type: rolling_change
+  series: DXY
+  window: 21
+  threshold: 3
+  units: pct
+  as_point: true
+targets: [SPX, TAIEX, GOLD, OIL]
+horizons: [5, 21, 63, 126]
+cooldown: 21

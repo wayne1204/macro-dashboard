@@ -1,0 +1,14 @@
+id: oil-crash
+name_zh: 油價崩跌
+description_zh: WTI 21 個交易日內下跌 25% 以上——需求轉弱的疑慮
+since: null
+trigger:
+  type: rolling_change
+  series: OIL
+  window: 21
+  threshold: -25
+  units: pct
+  as_point: true
+targets: [SPX, TAIEX, NDX]
+horizons: [5, 21, 63, 126]
+cooldown: 21

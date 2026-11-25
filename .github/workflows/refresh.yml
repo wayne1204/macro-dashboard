@@ -1,0 +1,59 @@
+name: Daily refresh & deploy
+
+on:
+  schedule:
+    - cron: "37 22 * * 1-5"   # 22:37 UTC Mon–Fri ≈ after the US close (06:37 Taipei)
+  workflow_dispatch: {}
+  repository_dispatch:
+    types: [refresh]           # e.g. from Zapier: POST /repos/{owner}/{repo}/dispatches
+  push:
+    branches: [main]
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # raw download cache -> incremental refresh (only the last ~2 weeks are re-fetched)
+      - uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}
+          restore-keys: raw-
+
+      - name: Fetch data
+        run: python fetch.py
+
+      - name: Precompute built-in scenarios
+        run: node scripts/precompute.mjs
+
+      - name: Tests
+        run: npm test
+
+      - name: Build site
+        run: sh scripts/build.sh
+
+      - name: Deploy to Cloudflare Pages
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ vars.CF_PAGES_PROJECT || 'macro-dashboard' }} --branch=main --commit-dirty=true

@@ -1,0 +1,28 @@
+# 回歸測試基準：數字需符合 README「驗證目標」一節
+id: tnx-rapid-rise
+name_zh: 10 年期殖利率快速上升
+description_zh: 殖利率從波段低點上升 0.6 個百分點以上
+since: 2021-12-01
+until: null
+trigger:
+  type: swing_rise
+  series: TNX
+  reversal: 0.40      # zigzag 反轉門檻（百分點）
+  min_move: 0.60      # 低點到高點至少 0.60 個百分點
+  units: abs
+include_windows:      # 手動補入：漲幅未達門檻或波段尚未確認
+  - [2025-04-04, 2025-05-21]
+  - [2026-08-04, 2026-10-05]
+exclude_windows: []
+targets: [SPX, TAIEX, NDX]
+horizons: [5, 21, 63, 126]
+anchor: end
+cooldown: 0
+labels:
+  2021-12-03: 2022H1 Fed 啟動升息
+  2022-08-01: 2022 下半年 Fed 連續大幅升息
+  2023-01-18: 2023 初通膨黏著，升息預期回升
+  2023-04-05: 2023 下半年「更高更久」
+  2023-12-27: 2024 初降息預期退燒
+  2024-09-16: 2024 首次降息後殖利率反彈
+  2025-04-04: 2025 關稅衝擊後美債拋售
