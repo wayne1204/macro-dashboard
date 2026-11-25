@@ -120,3 +120,21 @@ test('runScenario: cooldown, include/exclude windows, labels, baseline, current'
   assert.equal(h1.baseline.n, 39);
   assert.equal(ex.episodes[4].targets.P.ret_after_1, null);
 });
+
+test('rolling lookback: since "Ny" counts back from the latest shared trigger date', async () => {
+  const { resolveSince } = await import('../engine/index.js');
+  assert.equal(resolveSince('10y', '2026-11-25'), '2016-11-25');
+  assert.equal(resolveSince('1y', '2024-02-29'), '2023-02-28');
+  assert.equal(resolveSince('2021-12-01', '2026-11-25'), '2021-12-01');
+  assert.equal(resolveSince(null, '2026-11-25'), null);
+  const d = days('2020-01-01', 1300);
+  const store = { V: { dates: d, values: d.map((_, i) => (i % 100 === 50 ? 40 : 20)) }, P: { dates: d, values: d.map((_, i) => 100 + i) } };
+  const last = d[d.length - 1];
+  const res = runScenario({ since: '2y', trigger: { type: 'above', series: 'V', value: 30, as_point: true }, targets: ['P'], horizons: [1] }, store);
+  assert.ok(res.window.start >= resolveSince('2y', last));
+  assert.ok(res.episodes.every((e) => e.start >= res.window.start));
+  assert.equal(res.scenario.since, '2y'); // the original (rolling) definition is kept
+  assert.match(res.summary_zh, /^近 2 年（/);
+  const all = runScenario({ trigger: { type: 'above', series: 'V', value: 30, as_point: true }, targets: ['P'], horizons: [1] }, store);
+  assert.ok(all.episodes.length > res.episodes.length);
+});

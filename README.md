@@ -108,7 +108,7 @@ the short names by zone in the order high, low, mid, and omits empty groups.
 ```yaml
 id: tnx-rapid-rise
 name_zh: 10 年期殖利率快速上升
-since: 2021-12-01            # search window (optional)
+since: 2021-12-01            # search window: a date, a rolling lookback like 10y, or null (all history)
 until: null
 trigger: {type: swing_rise, series: TNX, reversal: 0.40, min_move: 0.60, units: abs}
 include_windows: [[2025-04-04, 2025-05-21], [2026-08-04, 2026-10-05]]
@@ -119,6 +119,14 @@ anchor: end                  # "after" is measured from the episode start or end
 cooldown: 0                  # point events: minimum trading days between events
 labels: {2021-12-03: 2022H1 Fed 啟動升息}
 ```
+
+### Backtest window
+
+The seven full-history built-ins use `since: 10y`, a **rolling 10-year lookback** counted back from the
+latest date all trigger series share. It moves forward with each daily refresh. The two 10Y-yield
+scenarios keep `since: 2021-12-01`, which is inside that window. The custom builder's 回測期間 selector
+offers 近 10 年 (default), 近 5 年, 近 20 年, 全部歷史 and 自訂開始日. The CLI accepts the same values
+(`--since 10y`). Baselines use the same window.
 
 ### Triggers
 

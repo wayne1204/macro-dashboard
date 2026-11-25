@@ -17,7 +17,7 @@ import { describeScenario } from './describe.js';
  * @property {string} [id]
  * @property {string} [name_zh]
  * @property {string} [description_zh]
- * @property {string|null} [since]
+ * @property {string|null} [since]   YYYY-MM-DD, or a rolling lookback like "10y" (years before the latest data date)
  * @property {string|null} [until]
  * @property {object} trigger
  * @property {[string, string][]} [include_windows]
@@ -52,6 +52,21 @@ export function normalizeScenario(sc) {
 function asSeries(x) {
   if (!x) return x;
   return Array.isArray(x) ? fromRows(x) : x;
+}
+
+/**
+ * Resolve a rolling lookback ("10y") against the latest date; dates pass through.
+ * @param {string|null} since @param {string} lastDate
+ * @returns {string|null}
+ */
+export function resolveSince(since, lastDate) {
+  if (since === null || since === undefined || since === '') return null;
+  const m = /^(\d+)y$/.exec(String(since).trim());
+  if (!m) return String(since);
+  const y = Number(lastDate.slice(0, 4)) - Number(m[1]);
+  let d = `${y}${lastDate.slice(4)}`;
+  if (d.endsWith('-02-29')) d = `${y}-02-28`;
+  return d;
 }
 
 const dayDiff = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
@@ -138,6 +153,10 @@ export function runScenario(scenario, store, meta = {}) {
     if (!store[k]) throw new Error(`series ${k} not available`);
     full[k] = asSeries(store[k]);
   }
+  // rolling lookback ("10y") counts back from the latest date all trigger series share
+  const lastShared = keys.map((k) => full[k].dates[full[k].dates.length - 1]).sort()[0];
+  const sinceRel = /^\d+y$/.test(String(sc.since ?? '')) ? String(sc.since) : null;
+  sc.since = resolveSince(sc.since, lastShared);
   const al = alignSeries(Object.fromEntries(keys.map((k) => [k, sliceSeries(full[k], sc.since, sc.until)])));
   const n = al.dates.length;
   if (!n) throw new Error('no overlapping data in the scenario window');
@@ -245,7 +264,7 @@ export function runScenario(scenario, store, meta = {}) {
     id: sc.id ?? 'custom',
     name_zh: sc.name_zh ?? '自訂情境',
     description_zh: sc.description_zh ?? null,
-    summary_zh: describeScenario(sc, meta, episodes.length),
+    summary_zh: describeScenario({ ...sc, since_rel: sinceRel }, meta, episodes.length),
     scenario: scenario,
     shape: isPoint ? 'point' : 'interval',
     trigger_series: pk,

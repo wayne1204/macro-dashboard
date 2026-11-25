@@ -69,7 +69,8 @@ export function describeRule(rule, meta = {}) {
  */
 export function describeScenario(sc, meta = {}, n) {
   let s = '';
-  if (sc.since && sc.until) s += `${sc.since} 至 ${sc.until}，`;
+  if (sc.since_rel) s += `近 ${parseInt(sc.since_rel, 10)} 年（${sc.since} 起${sc.until ? `至 ${sc.until}` : ''}），`;
+  else if (sc.since && sc.until) s += `${sc.since} 至 ${sc.until}，`;
   else if (sc.since) s += `${sc.since} 起，`;
   else if (sc.until) s += `至 ${sc.until}，`;
   s += describeRule(sc.trigger, meta);

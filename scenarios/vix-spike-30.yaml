@@ -1,7 +1,7 @@
 id: vix-spike-30
 name_zh: VIX 突破 30
 description_zh: VIX 收盤由 30 以下升破 30（事件間隔至少 21 個交易日）
-since: null
+since: 10y              # 近 10 年（相對最新資料日，每日滾動）
 trigger:
   type: above
   series: VIX

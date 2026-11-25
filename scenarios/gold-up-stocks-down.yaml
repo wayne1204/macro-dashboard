@@ -1,7 +1,7 @@
 id: gold-up-stocks-down
 name_zh: 黃金漲、股市跌（避險）
 description_zh: 同樣 10 個交易日內，黃金上漲 3% 以上且 S&P 500 下跌 3% 以上
-since: null
+since: 10y              # 近 10 年（相對最新資料日，每日滾動）
 trigger:
   all:
     - type: rolling_change

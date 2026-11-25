@@ -53,7 +53,16 @@
             </label>
           </div>
           <div class="grid-fields">
-            <label class="field"><span>開始日期</span><input type="date" id="since"></label>
+            <label class="field"><span>回測期間</span>
+              <select id="lookback">
+                <option value="10y" selected>近 10 年</option>
+                <option value="5y">近 5 年</option>
+                <option value="20y">近 20 年</option>
+                <option value="all">全部歷史</option>
+                <option value="date">自訂開始日</option>
+              </select>
+            </label>
+            <label class="field" id="since-wrap" hidden><span>開始日期</span><input type="date" id="since"></label>
             <label class="field"><span>結束日期</span><input type="date" id="until"></label>
             <label class="field"><span>之後天數（交易日）</span><input type="text" id="horizons" value="5, 21, 63, 126" inputmode="numeric"></label>
             <label class="field"><span>「之後」起算</span>

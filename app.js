@@ -218,7 +218,7 @@ function readBuilder() {
   const sc = {
     id: 'custom',
     name_zh: state.extras?.name_zh ? `${state.extras.name_zh}（自訂）` : '自訂情境',
-    since: $('#since').value || null,
+    since: readSince(),
     until: $('#until').value || null,
     trigger: trig,
     targets: targets.length ? targets : ['SPX'],
@@ -234,6 +234,20 @@ function readBuilder() {
     sc.name_zh = '自訂情境';
   }
   return sc;
+}
+
+function readSince() {
+  const lb = $('#lookback').value;
+  if (lb === 'all') return null;
+  if (lb === 'date') return $('#since').value || null;
+  return lb;
+}
+function setSince(since) {
+  const opts = [...$('#lookback').options].map((o) => o.value);
+  if (since === null || since === undefined || since === '') $('#lookback').value = 'all';
+  else if (/^\d+y$/.test(since) && opts.includes(since)) $('#lookback').value = since;
+  else { $('#lookback').value = 'date'; $('#since').value = /^\d+y$/.test(since) ? '' : since; }
+  $('#since-wrap').hidden = $('#lookback').value !== 'date';
 }
 
 const ruleSig = (rs) => rs.map((r) => `${r.type}:${r.series}`).join('|');
@@ -253,7 +267,7 @@ function fillBuilder(sc) {
   if (t.as_point && rules.length > 1) rules[0].as_point = rules[0].as_point ?? true;
   $('#join').value = join;
   $('#within').value = within;
-  $('#since').value = sc.since ?? '';
+  setSince(sc.since);
   $('#until').value = sc.until ?? '';
   $('#horizons').value = (sc.horizons ?? [5, 21, 63, 126]).join(', ');
   $('#anchor').value = sc.anchor ?? 'end';
@@ -647,6 +661,7 @@ async function boot() {
   });
   $('#add-rule').addEventListener('click', () => { if (rules.length < 3) { rules.push(defaultRule('rolling_change', 'DXY')); renderRules(); } });
   $('#join').addEventListener('change', renderRules);
+  $('#lookback').addEventListener('change', () => { $('#since-wrap').hidden = $('#lookback').value !== 'date'; });
   $('#builder').addEventListener('submit', (e) => { e.preventDefault(); runCustom(readBuilder()); });
   $('#save-yaml').addEventListener('click', saveYAML);
   $('#copy-link').addEventListener('click', copyLink);
