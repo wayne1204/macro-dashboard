@@ -64,7 +64,6 @@ function loadSeries(key) {
 // header + cards
 // ---------------------------------------------------------------------------
 function renderHeader(s) {
-  $('#subtitle').textContent = `每個指標的範圍是 ${s.year} 年至今的最低到最高。Oil 看成本、DXY 看資金、VIX 看情緒、Gold 看避險、Yield 看利率。`;
   $('#headline').textContent = s.headline_zh;
   $('#updated').textContent = s.updated_tw ? `更新時間：${s.updated_tw}（台北時間）` : '';
 }
@@ -685,6 +684,26 @@ async function boot() {
   }
   await loadBuiltin(p.get('id') ?? state.scenarios[0]?.id, state.target);
 }
+
+// 黑色版 toggle. data-theme on <html> overrides prefers-color-scheme (see style.css).
+const isDark = () => (document.documentElement.dataset.theme
+  ? document.documentElement.dataset.theme === 'dark'
+  : matchMedia('(prefers-color-scheme: dark)').matches);
+function syncThemeButton() {
+  const btn = $('#theme-toggle');
+  btn.textContent = isDark() ? '白色版' : '黑色版';
+  btn.setAttribute('aria-pressed', String(isDark()));
+  btn.title = isDark() ? '切換為白色版' : '切換為黑色版';
+}
+$('#theme-toggle').addEventListener('click', () => {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('theme', next); } catch { /* storage unavailable: still switches for this visit */ }
+  syncThemeButton();
+  rerenderCharts();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeButton);
+syncThemeButton();
 
 let resizeT;
 window.addEventListener('resize', () => {

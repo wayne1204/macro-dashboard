@@ -31,7 +31,7 @@ for (const f of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()) {
 }
 // keep the order of a curated list first, then the rest alphabetically
 const ORDER = ['tnx-rapid-rise', 'tnx-rapid-fall', 'vix-spike-30', 'vix-calm-15', 'dxy-surge',
-  'oil-shock', 'oil-crash', 'gold-up-stocks-down', 'risk-off-sync'];
+  'oil-shock', 'oil-crash', 'gold-up-stocks-down', 'risk-off-sync', 'vix-dxy-high'];
 index.sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99) || a.id.localeCompare(b.id));
 fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ generated_at: new Date().toISOString(), scenarios: index }, null, 2) + '\n');
 process.exit(failed ? 1 : 0);

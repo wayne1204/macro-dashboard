@@ -6,14 +6,20 @@
   <title>市場五大儀表板</title>
   <meta name="description" content="五大總經指標的今年區間位置，加上可自訂的情境回測。">
   <meta name="color-scheme" content="light dark">
+  <script>
+    // 黑色版：remembered choice wins; otherwise follow the system setting
+    try { var t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="stylesheet" href="style.css">
   <script src="vendor/echarts.min.js" defer></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header class="page-head wrap">
-    <h1>市場五大儀表板</h1>
-    <p class="subtitle" id="subtitle">每個指標的範圍是今年至今的最低到最高。Oil 看成本、DXY 看資金、VIX 看情緒、Gold 看避險、Yield 看利率。</p>
+    <div class="title-row">
+      <h1>市場五大儀表板</h1>
+      <button type="button" class="btn ghost small theme-btn" id="theme-toggle" aria-pressed="false">黑色版</button>
+    </div>
     <p class="headline" id="headline" aria-live="polite">載入中…</p>
     <p class="updated" id="updated"></p>
   </header>

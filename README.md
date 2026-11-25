@@ -52,7 +52,7 @@ engine/                backtest engine: dependency-free ES modules (Node + brows
   triggers.js          trigger registry (pure functions) + UI parameter schema
   scenario.js          runScenario: episodes → per-target metrics → aggregates/baselines
   stats.js describe.js yaml.js
-scenarios/*.yaml       the nine built-in scenarios
+scenarios/*.yaml       the ten built-in scenarios
 scripts/precompute.mjs run every scenario → data/backtests/{id}.json + index.json
 scripts/backtest.mjs   ad-hoc CLI
 scripts/build.sh       assemble dist/ for Cloudflare Pages
@@ -122,7 +122,7 @@ labels: {2021-12-03: 2022H1 Fed 啟動升息}
 
 ### Backtest window
 
-The seven full-history built-ins use `since: 10y`, a **rolling 10-year lookback** counted back from the
+The full-history built-ins use `since: 10y`, a **rolling 10-year lookback** counted back from the
 latest date all trigger series share. It moves forward with each daily refresh. The two 10Y-yield
 scenarios keep `since: 2021-12-01`, which is inside that window. The custom builder's 回測期間 selector
 offers 近 10 年 (default), 近 5 年, 近 20 年, 全部歷史 and 自訂開始日. The CLI accepts the same values
@@ -195,8 +195,10 @@ which reads pos 81 instead of 79). With the reference last prices substituted, `
 
 ## UI notes
 
-- The cards use a responsive `minmax(250px, 1fr)` grid. Light and dark mode follow `prefers-color-scheme`,
-  numbers are tabular, and the layout works at about 400px (the episode table scrolls horizontally).
+- The five cards sit on one row at 1100px and wider; below that they use a responsive
+  `minmax(250px, 1fr)` grid, down to about 400px (the episode table scrolls horizontally). Numbers are tabular.
+- Light and dark mode follow `prefers-color-scheme`. The 「黑色版／白色版」 button in the header overrides
+  that choice and remembers it in `localStorage`.
 - The backtest chart draws the trigger series and the target as **two stacked panels on a shared time
   axis**, with the episodes shaded in both. Two y-scales in one plot (a dual axis) are easy to misread.
 - Custom scenarios: the trigger type, series and parameters (defaults per type), up to three rules joined

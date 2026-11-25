@@ -19,9 +19,9 @@ test('parse the built-in scenario', () => {
   assert.equal(sc.labels['2021-12-03'], '2022H1 Fed 啟動升息');
 });
 
-test('all nine built-ins parse and reference known series', () => {
+test('all ten built-ins parse and reference known series', () => {
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.yaml'));
-  assert.equal(files.length, 9);
+  assert.equal(files.length, 10);
   for (const f of files) {
     const sc = parseYAML(fs.readFileSync(path.join(dir, f), 'utf8'));
     assert.equal(`${sc.id}.yaml`, f);
