@@ -116,7 +116,8 @@ for prices, bp changes for the 10Y yield, on their common trading dates. `script
 - per-pair stats from the daily rolling series: the current value, 3 months ago, 1 year ago, the 20-year
   mean, min and max with their dates, and the current value's percentile within the 20 years.
 
-The dashboard shows a heatmap (with a period switch), a table that flags pairs at a 20-year high or low
+It has its own page tab, 「指標相關性」 (`?tab=corr`), next to 「市場儀表板」 (the cards and the backtester).
+The tab shows a heatmap (with a period switch), a table that flags pairs at a 20-year high or low
 (or at or past the 90th/10th percentile), and small-multiple rolling charts.
 
 ## Scenarios

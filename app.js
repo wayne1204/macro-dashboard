@@ -160,7 +160,6 @@ const pairName = (id) => id.split('/').map(shortOf).join(' × ');
 function renderCorrelation() {
   const c = state.corr;
   if (!c) return;
-  $('#correlation').hidden = false;
   $('#corr-tabs').replaceChildren(...CORR_PERIODS.filter(([k]) => c.matrices[k]).map(([k, lab]) => h('button', {
     class: 'tab', role: 'tab', 'aria-selected': String(k === state.corrPeriod), text: lab,
     onclick: () => { state.corrPeriod = k; renderCorrelation(); },
@@ -786,7 +785,7 @@ async function copyLink() {
 function rerenderCharts() {
   if (state.summary) renderSparks();
   if (state.result) renderResult();
-  if (state.corr) renderCorrelation();
+  if (state.corr && state.tab === 'corr') renderCorrelation();
 }
 
 async function boot() {
@@ -801,7 +800,7 @@ async function boot() {
     renderHeader(summary);
     renderCards(summary);
     renderSparks();
-    getJSON('data/correlation.json').then((c) => { state.corr = c; renderCorrelation(); })
+    getJSON('data/correlation.json').then((c) => { state.corr = c; if (state.tab === 'corr') renderCorrelation(); })
       .catch(() => { /* optional: section stays hidden without data/correlation.json */ });
   } catch (e) {
     $('#headline').textContent = `資料載入失敗：${e.message}（請先執行 python fetch.py 與 node scripts/precompute.mjs）`;
@@ -851,6 +850,46 @@ async function routeFromHash() {
   await loadBuiltin(p.get('id') ?? state.scenarios[0]?.id, state.target);
 }
 
+// ---------------------------------------------------------------------------
+// page tabs: 市場儀表板 / 指標相關性. Kept in ?tab= so the #scenario hash stays independent.
+// ---------------------------------------------------------------------------
+const TABS = ['dash', 'corr'];
+state.tab = 'dash';
+function showTab(name, { focus = false, push = true } = {}) {
+  if (!TABS.includes(name)) name = 'dash';
+  state.tab = name;
+  for (const t of TABS) {
+    const btn = $(`#tabbtn-${t}`), on = t === name;
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+    $(`#tab-${t}`).hidden = !on;
+  }
+  if (focus) $(`#tabbtn-${name}`).focus();
+  if (push) {
+    const u = new URL(location.href);
+    if (name === 'dash') u.searchParams.delete('tab'); else u.searchParams.set('tab', name);
+    history.replaceState(null, '', u);
+  }
+  // charts drawn while hidden have no size: draw or resize them now that the panel is visible
+  if (name === 'corr') renderCorrelation();
+  else {
+    Object.entries(state.charts).forEach(([k, c]) => !k.startsWith('corr') && c && !c.isDisposed() && c.resize());
+    // the backtest charts pick their layout from the container width, so redraw rather than just resize
+    if (state.result) { drawMain(state.result, state.target); drawDist(state.result, state.target); }
+  }
+}
+for (const t of TABS) {
+  const btn = $(`#tabbtn-${t}`);
+  btn.addEventListener('click', () => showTab(t));
+  btn.addEventListener('keydown', (e) => {
+    const i = TABS.indexOf(t);
+    const j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i - 1 + TABS.length) % TABS.length
+      : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : -1;
+    if (j >= 0) { e.preventDefault(); showTab(TABS[j], { focus: true }); }
+  });
+}
+showTab(new URLSearchParams(location.search).get('tab') ?? 'dash', { push: false });
+
 // 黑色版 toggle. data-theme on <html> overrides prefers-color-scheme (see style.css).
 const isDark = () => (document.documentElement.dataset.theme
   ? document.documentElement.dataset.theme === 'dark'
@@ -876,7 +915,7 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeT);
   resizeT = setTimeout(() => {
     Object.values(state.charts).forEach((c) => c && !c.isDisposed() && c.resize());
-    if (state.corr) drawCorrRolling(state.corr); // small-multiple layout is computed in px
+    if (state.corr && state.tab === 'corr') drawCorrRolling(state.corr); // small-multiple layout is computed in px
   }, 120);
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rerenderCharts);
