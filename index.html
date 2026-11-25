@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>市場五大儀表板</title>
+  <meta name="description" content="五大總經指標的今年區間位置，加上可自訂的情境回測。">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    // 黑色版：remembered choice wins; otherwise follow the system setting
+    try { var t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/echarts.min.js" defer></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="page-head wrap">
+    <div class="title-row">
+      <h1>市場五大儀表板</h1>
+      <button type="button" class="btn ghost small theme-btn" id="theme-toggle" aria-pressed="false">黑色版</button>
+    </div>
+    <p class="headline" id="headline" aria-live="polite">載入中…</p>
+    <p class="updated" id="updated"></p>
+  </header>
+
+  <main class="wrap">
+    <section aria-label="五大指標" class="cards" id="cards"></section>
+
+    <section class="bt" id="backtest" aria-labelledby="bt-title">
+      <div class="bt-head">
+        <h2 id="bt-title">情境回測</h2>
+        <p class="muted">找出過去每一次符合情境的時段，看標的在期間內與之後的表現。</p>
+      </div>
+
+      <div class="panel controls">
+        <div class="ctl-row">
+          <label class="field grow">
+            <span>內建情境</span>
+            <select id="scenario-picker"></select>
+          </label>
+          <button type="button" class="btn ghost" id="toggle-builder" aria-expanded="false" aria-controls="builder">自訂情境</button>
+        </div>
+
+        <form id="builder" class="builder" hidden>
+          <div id="rules"></div>
+          <div class="ctl-row">
+            <button type="button" class="btn ghost small" id="add-rule">＋ 加一條規則</button>
+            <label class="field inline" id="join-wrap" hidden>
+              <span>規則之間</span>
+              <select id="join">
+                <option value="all">且（AND）</option>
+                <option value="any">或（OR）</option>
+              </select>
+            </label>
+            <label class="field inline" id="within-wrap" hidden>
+              <span>容許相隔（日）</span>
+              <input type="number" id="within" min="0" step="1" value="0">
+            </label>
+          </div>
+          <div class="grid-fields">
+            <label class="field"><span>回測期間</span>
+              <select id="lookback">
+                <option value="20y" selected>近 20 年</option>
+                <option value="10y">近 10 年</option>
+                <option value="5y">近 5 年</option>
+                <option value="all">全部歷史</option>
+                <option value="date">自訂開始日</option>
+              </select>
+            </label>
+            <label class="field" id="since-wrap" hidden><span>開始日期</span><input type="date" id="since"></label>
+            <label class="field"><span>結束日期</span><input type="date" id="until"></label>
+            <label class="field"><span>之後天數（交易日）</span><input type="text" id="horizons" value="5, 21, 63, 126" inputmode="numeric"></label>
+            <label class="field"><span>「之後」起算</span>
+              <select id="anchor"><option value="end">期間結束日</option><option value="start">期間開始日</option></select>
+            </label>
+            <label class="field"><span>事件間隔（交易日）</span><input type="number" id="cooldown" min="0" step="1" value="0"></label>
+          </div>
+          <fieldset class="targets">
+            <legend>標的</legend>
+            <div id="target-boxes" class="chips"></div>
+          </fieldset>
+          <div class="ctl-row">
+            <button type="submit" class="btn primary">執行回測</button>
+            <button type="button" class="btn ghost" id="save-yaml">另存 YAML</button>
+            <button type="button" class="btn ghost" id="copy-link">複製連結</button>
+            <span class="muted small" id="builder-msg" role="status"></span>
+          </div>
+        </form>
+      </div>
+
+      <div id="result" class="result" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot muted small">
+    資料來源：Yahoo Finance、FRED（St. Louis Fed）。僅供參考，非投資建議。
+  </footer>
+</body>
+</html>

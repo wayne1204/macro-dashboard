@@ -1,0 +1,26 @@
+# 文章的「訊號同向」：美元走強、恐慌升溫、殖利率下滑同時出現
+id: risk-off-sync
+name_zh: 避險訊號同步
+description_zh: 10 個交易日內美元上漲、VIX 上升、10 年期殖利率下降同時出現
+since: 20y              # 近 20 年（相對最新資料日，每日滾動）
+trigger:
+  all:
+    - type: rolling_change
+      series: DXY
+      window: 10
+      threshold: 1
+      units: pct
+    - type: rolling_change
+      series: VIX
+      window: 10
+      threshold: 20
+      units: pct
+    - type: rolling_change
+      series: TNX
+      window: 10
+      threshold: -0.15
+      units: abs
+  as_point: true
+targets: [SPX, TAIEX, NDX, GOLD]
+horizons: [5, 21, 63, 126]
+cooldown: 21

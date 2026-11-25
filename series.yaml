@@ -1,0 +1,175 @@
+# 序列登錄表 (series registry)
+#
+# Adding a series = adding one entry below. fetch.py downloads every entry into
+# data/series/{key}.json; the backtester and the custom-scenario builder read
+# this list (exported as data/series/index.json) to offer series and targets.
+#
+# Fields
+#   key       unique id used in scenarios (UPPER_SNAKE)
+#   name_zh   display name (zh-TW)
+#   short_zh  optional short name for table headers and descriptions
+#   source    yahoo | fred
+#   symbol    Yahoo symbol or FRED series id
+#   unit      display unit
+#   format    number format: "0.00" = 2 decimals, "#,##0" = 0 decimals w/ thousands
+#   kind      level  -> quoted in % (yields, spreads); moves are shown in bp
+#             price  -> moves are shown in %
+#   roles     indicator (can drive a trigger) and/or target (returns measured)
+#   field     optional; Yahoo only: close (default) | adjclose
+#   calendar  optional trading calendar id (default us). A target on the same
+#             calendar as the trigger is aligned on the intersection of their
+#             dates; a target on another calendar (TAIEX: tw) keeps its own
+#             trading days and is entered on the first day on/after the event.
+
+series:
+  # ---- indicators -----------------------------------------------------------
+  - key: VIX
+    name_zh: VIX 恐慌指數
+    short_zh: VIX
+    source: yahoo
+    symbol: ^VIX
+    unit: 點
+    format: "0.00"
+    kind: price
+    roles: [indicator]
+  - key: DXY
+    name_zh: DXY 美元指數
+    short_zh: 美元
+    source: yahoo
+    symbol: DX-Y.NYB
+    unit: 點
+    format: "0.00"
+    kind: price
+    roles: [indicator]
+  - key: OIL
+    name_zh: WTI 原油
+    short_zh: 油價
+    source: yahoo
+    symbol: CL=F
+    unit: 美元／桶
+    format: "0.00"
+    kind: price
+    roles: [indicator, target]
+  - key: GOLD
+    name_zh: 黃金
+    short_zh: 黃金
+    source: yahoo
+    symbol: GC=F
+    unit: 美元／盎司
+    format: "#,##0"
+    kind: price
+    roles: [indicator, target]
+  - key: TNX
+    name_zh: 美國 10 年期公債殖利率
+    short_zh: 10 年期殖利率
+    source: fred
+    symbol: DGS10
+    unit: "%"
+    format: "0.00"
+    kind: level
+    roles: [indicator]
+  - key: US2Y
+    name_zh: 美國 2 年期公債殖利率
+    short_zh: 2 年期殖利率
+    source: fred
+    symbol: DGS2
+    unit: "%"
+    format: "0.00"
+    kind: level
+    roles: [indicator]
+  - key: T10Y2Y
+    name_zh: 10 年期減 2 年期利差
+    short_zh: 10Y−2Y 利差
+    source: fred
+    symbol: T10Y2Y
+    unit: "%"
+    format: "0.00"
+    kind: level
+    roles: [indicator]
+
+  # ---- targets --------------------------------------------------------------
+  - key: SPX
+    name_zh: S&P 500
+    short_zh: S&P 500
+    source: yahoo
+    symbol: ^GSPC
+    unit: 點
+    format: "#,##0"
+    kind: price
+    roles: [target, indicator]
+  - key: NDX
+    name_zh: 那斯達克 100
+    short_zh: 那斯達克 100
+    source: yahoo
+    symbol: ^NDX
+    unit: 點
+    format: "#,##0"
+    kind: price
+    roles: [target, indicator]
+  - key: TAIEX
+    name_zh: 台股加權指數
+    short_zh: 台股
+    source: yahoo
+    symbol: ^TWII
+    calendar: tw
+    unit: 點
+    format: "#,##0"
+    kind: price
+    roles: [target, indicator]
+  - key: SOX
+    name_zh: 費城半導體指數
+    short_zh: 費半
+    source: yahoo
+    symbol: ^SOX
+    unit: 點
+    format: "#,##0"
+    kind: price
+    roles: [target, indicator]
+  - key: TLT
+    name_zh: TLT 20 年期以上美債 ETF
+    short_zh: TLT
+    source: yahoo
+    symbol: TLT
+    field: adjclose
+    unit: 美元
+    format: "0.00"
+    kind: price
+    roles: [target]
+
+# 五大指標 YTD 卡片 (Yahoo range=ytd). Order = card order.
+dashboard:
+  - key: VIX
+    symbol: ^VIX
+    name_zh: VIX 恐慌指數
+    short_zh: VIX
+    look_zh: 看情緒
+    unit: 點
+    decimals: 2
+  - key: DXY
+    symbol: DX-Y.NYB
+    name_zh: DXY 美元指數
+    short_zh: 美元
+    look_zh: 看資金
+    unit: 點
+    decimals: 2
+  - key: OIL
+    symbol: CL=F
+    name_zh: WTI 原油
+    short_zh: 油價
+    look_zh: 看經濟與成本
+    unit: 美元／桶
+    decimals: 2
+  - key: GOLD
+    symbol: GC=F
+    name_zh: 黃金
+    short_zh: 黃金
+    look_zh: 看避險
+    unit: 美元／盎司
+    decimals: 0
+  - key: TNX
+    symbol: ^TNX
+    name_zh: 美國 10 年期公債殖利率
+    short_zh: 10 年期殖利率
+    look_zh: 看利率
+    unit: "%"
+    decimals: 2

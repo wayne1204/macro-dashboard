@@ -1,0 +1,14 @@
+id: oil-shock
+name_zh: 油價供給衝擊
+description_zh: WTI 21 個交易日內上漲 25% 以上——成本面衝擊
+since: 20y              # 近 20 年（相對最新資料日，每日滾動）
+trigger:
+  type: rolling_change
+  series: OIL
+  window: 21
+  threshold: 25
+  units: pct
+  as_point: true
+targets: [SPX, TAIEX, NDX]
+horizons: [5, 21, 63, 126]
+cooldown: 21
