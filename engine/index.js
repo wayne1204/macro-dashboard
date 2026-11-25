@@ -5,3 +5,4 @@ export * from './triggers.js';
 export * from './scenario.js';
 export * from './describe.js';
 export * from './yaml.js';
+export * from './correlation.js';

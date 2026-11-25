@@ -147,6 +147,137 @@ async function renderSparks() {
 }
 
 // ---------------------------------------------------------------------------
+// correlation section
+// ---------------------------------------------------------------------------
+const CORR_PERIODS = [['1y', '近 1 年'], ['5y', '近 5 年'], ['20y', '近 20 年']];
+state.corr = null;
+state.corrPeriod = '1y';
+state.corrCols = 0;
+
+const fmtCorr = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`);
+const pairName = (id) => id.split('/').map(shortOf).join(' × ');
+
+function renderCorrelation() {
+  const c = state.corr;
+  if (!c) return;
+  $('#correlation').hidden = false;
+  $('#corr-tabs').replaceChildren(...CORR_PERIODS.filter(([k]) => c.matrices[k]).map(([k, lab]) => h('button', {
+    class: 'tab', role: 'tab', 'aria-selected': String(k === state.corrPeriod), text: lab,
+    onclick: () => { state.corrPeriod = k; renderCorrelation(); },
+  })));
+  const m = c.matrices[state.corrPeriod];
+  $('#corr-matrix-note').textContent = `${m.from} 至 ${m.to}，${m.n.toLocaleString()} 個交易日。`;
+  renderCorrTable(c);
+  drawCorrMatrix(c);
+  drawCorrRolling(c);
+}
+
+function renderCorrTable(c) {
+  const rows = Object.entries(c.stats);
+  const head = h('tr', {}, ['組合', '目前', '3 個月前', '1 年前', '20 年平均', '20 年分位'].map((t, i) => h('th', { class: i ? '' : 'l', scope: 'col', style: 'cursor:default', text: t })));
+  const body = rows.map(([id, s]) => {
+    const p = Math.round(s.percentile);
+    const tag = s.now >= s.max - 1e-9 ? ['hi', '20 年新高'] : s.now <= s.min + 1e-9 ? ['lo', '20 年新低']
+      : p >= 90 ? ['hi', '偏高'] : p <= 10 ? ['lo', '偏低'] : null;
+    return h('tr', {},
+      h('td', { class: 'l', text: pairName(id) }),
+      h('td', {}, h('b', { text: fmtCorr(s.now) })),
+      h('td', { text: fmtCorr(s.m3) }),
+      h('td', { text: fmtCorr(s.y1) }),
+      h('td', { text: fmtCorr(s.mean) }),
+      h('td', {}, `${p}%`, tag ? h('span', { class: `tag ${tag[0]}`, text: tag[1] }) : null));
+  });
+  $('#corr-table').replaceChildren(h('thead', {}, head), h('tbody', {}, body));
+}
+
+function drawCorrMatrix(c) {
+  const el = $('#corr-matrix');
+  const m = c.matrices[state.corrPeriod].matrix;
+  const names = c.keys.map(shortOf);
+  const data = [];
+  m.forEach((row, i) => row.forEach((v, j) => { if (i !== j) data.push([j, i, v]); }));
+  const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
+  const narrow = el.clientWidth < 420;
+  chart.setOption({
+    animation: false,
+    grid: { left: 4, right: narrow ? 26 : 8, top: 6, bottom: 52, containLabel: true },
+    tooltip: { ...tooltipBase(), formatter: (p) => `${names[p.value[1]]} × ${names[p.value[0]]}<br><b>${fmtCorr(p.value[2])}</b>` },
+    xAxis: { type: 'category', data: names, axisTick: { show: false }, axisLine: { show: false }, splitArea: { show: false },
+      axisLabel: { color: css('--text-2'), fontSize: narrow ? 10 : 11, interval: 0, rotate: narrow ? 30 : 0 } },
+    yAxis: { type: 'category', data: names, inverse: true, axisTick: { show: false }, axisLine: { show: false },
+      axisLabel: { color: css('--text-2'), fontSize: 11 } },
+    visualMap: {
+      min: -0.6, max: 0.6, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemWidth: 12, itemHeight: 160,
+      text: ['+0.6 以上', '−0.6 以下'], textStyle: { color: css('--text-2'), fontSize: 11 },
+      inRange: { color: [css('--div-neg'), css('--div-neg-2'), css('--div-mid'), css('--div-pos-2'), css('--div-pos')] },
+    },
+    series: [{
+      type: 'heatmap', data,
+      itemStyle: { borderColor: css('--surface'), borderWidth: 2, borderRadius: 4 },
+      label: { show: true, fontSize: 12, fontWeight: 600, formatter: (p) => fmtCorr(p.value[2]),
+        color: css('--text') },
+      emphasis: { itemStyle: { borderColor: css('--text'), borderWidth: 1 } },
+    }, {
+      // diagonal: the indicator itself
+      type: 'scatter', symbol: 'rect', symbolSize: 1, silent: true,
+      data: names.map((_, i) => [i, i]),
+      label: { show: true, formatter: '—', color: css('--text-3'), fontSize: 12 },
+    }],
+  }, true);
+  state.charts.corrMatrix = chart;
+}
+
+function drawCorrRolling(c) {
+  const el = $('#corr-rolling');
+  const ids = Object.keys(c.rolling.series);
+  const W = el.clientWidth || 1000;
+  const cols = W >= 1000 ? 5 : W >= 520 ? 2 : 1;
+  state.corrCols = cols;
+  const cellH = 170, gapY = 52, top0 = 40;
+  const rowsN = Math.ceil(ids.length / cols);
+  el.style.height = `${top0 + rowsN * cellH + (rowsN - 1) * gapY}px`;
+  const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
+  chart.resize();
+  const accent = css('--accent'), ax = axisStyle();
+  $('#corr-leg-line').style.background = accent;
+  $('#corr-leg-dot').style.cssText = `background:${accent};border-radius:50%;width:9px;height:9px`;
+  const padL = 34, colW = W / cols;
+  const grids = [], xAxis = [], yAxis = [], series = [], titles = [];
+  ids.forEach((id, i) => {
+    const r = Math.floor(i / cols), col = i % cols;
+    const top = top0 + r * (cellH + gapY);
+    grids.push({ left: col * colW + padL, width: colW - padL - 22, top, height: cellH - 34 });
+    const s = c.stats[id];
+    titles.push({
+      text: pairName(id), left: col * colW + padL - 4, top: top - 34,
+      textStyle: { fontSize: 13, fontWeight: 600, color: css('--text') },
+      subtext: `目前 ${fmtCorr(s.now)}　平均 ${fmtCorr(s.mean)}　分位 ${Math.round(s.percentile)}%`,
+      subtextStyle: { fontSize: 11, color: css('--text-2') }, itemGap: 2,
+    });
+    xAxis.push({ type: 'category', gridIndex: i, data: c.rolling.dates, boundaryGap: false, ...ax, splitLine: { show: false },
+      axisLabel: { ...ax.axisLabel, fontSize: 10, formatter: (v) => v.slice(0, 4), interval: (idx) => idx % Math.ceil(c.rolling.dates.length / 4) === 0 } });
+    yAxis.push({ type: 'value', gridIndex: i, min: -0.8, max: 0.8, interval: 0.4, ...ax,
+      axisLabel: { ...ax.axisLabel, fontSize: 10, formatter: (v) => v.toFixed(1) } });
+    const arr = c.rolling.series[id];
+    series.push({
+      id, name: pairName(id), type: 'line', xAxisIndex: i, yAxisIndex: i, data: arr, showSymbol: false,
+      lineStyle: { width: 1.5, color: accent }, itemStyle: { color: accent }, areaStyle: { origin: 0, color: css('--shade') },
+      markLine: { silent: true, symbol: 'none', label: { show: false }, data: [
+        { yAxis: 0, lineStyle: { color: css('--text-3'), width: 1, type: 'solid' } },
+        { yAxis: s.mean, lineStyle: { color: css('--text-3'), width: 1, type: 'dashed' } }] },
+      markPoint: { silent: true, symbol: 'circle', symbolSize: 8, itemStyle: { color: accent, borderColor: css('--surface'), borderWidth: 2 },
+        label: { show: false }, data: [{ coord: [arr.length - 1, arr[arr.length - 1]] }] },
+    });
+  });
+  chart.setOption({
+    animation: false, title: titles, grid: grids, xAxis, yAxis, series,
+    tooltip: { ...tooltipBase(), trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: css('--text-3') } },
+      formatter: (ps) => `${ps[0].axisValue}<br>${ps[0].seriesName}：<b>${fmtCorr(ps[0].value)}</b>` },
+  }, true);
+  state.charts.corrRolling = chart;
+}
+
+// ---------------------------------------------------------------------------
 // builder
 // ---------------------------------------------------------------------------
 const indicatorKeys = () => state.registry.filter((s) => (s.roles ?? []).includes('indicator') && s.n > 0).map((s) => s.key);
@@ -655,6 +786,7 @@ async function copyLink() {
 function rerenderCharts() {
   if (state.summary) renderSparks();
   if (state.result) renderResult();
+  if (state.corr) renderCorrelation();
 }
 
 async function boot() {
@@ -669,6 +801,8 @@ async function boot() {
     renderHeader(summary);
     renderCards(summary);
     renderSparks();
+    getJSON('data/correlation.json').then((c) => { state.corr = c; renderCorrelation(); })
+      .catch(() => { /* optional: section stays hidden without data/correlation.json */ });
   } catch (e) {
     $('#headline').textContent = `資料載入失敗：${e.message}（請先執行 python fetch.py 與 node scripts/precompute.mjs）`;
     return;
@@ -740,7 +874,10 @@ syncThemeButton();
 let resizeT;
 window.addEventListener('resize', () => {
   clearTimeout(resizeT);
-  resizeT = setTimeout(() => Object.values(state.charts).forEach((c) => c && !c.isDisposed() && c.resize()), 120);
+  resizeT = setTimeout(() => {
+    Object.values(state.charts).forEach((c) => c && !c.isDisposed() && c.resize());
+    if (state.corr) drawCorrRolling(state.corr); // small-multiple layout is computed in px
+  }, 120);
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rerenderCharts);
 
