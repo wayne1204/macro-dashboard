@@ -1,7 +1,7 @@
 id: dxy-surge
 name_zh: 美元急升
 description_zh: DXY 21 個交易日內上漲 3% 以上（取第一天）
-since: 10y              # 近 10 年（相對最新資料日，每日滾動）
+since: 20y              # 近 20 年（相對最新資料日，每日滾動）
 trigger:
   type: rolling_change
   series: DXY

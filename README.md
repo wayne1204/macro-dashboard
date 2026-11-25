@@ -122,11 +122,11 @@ labels: {2021-12-03: 2022H1 Fed 啟動升息}
 
 ### Backtest window
 
-The full-history built-ins use `since: 10y`, a **rolling 10-year lookback** counted back from the
+The full-history built-ins use `since: 20y`, a **rolling 20-year lookback** counted back from the
 latest date all trigger series share. It moves forward with each daily refresh. The two 10Y-yield
 scenarios keep `since: 2021-12-01`, which is inside that window. The custom builder's 回測期間 selector
-offers 近 10 年 (default), 近 5 年, 近 20 年, 全部歷史 and 自訂開始日. The CLI accepts the same values
-(`--since 10y`). Baselines use the same window.
+offers 近 20 年 (default), 近 10 年, 近 5 年, 全部歷史 and 自訂開始日. The CLI accepts the same values
+(`--since 20y`). Baselines use the same window.
 
 ### Triggers
 

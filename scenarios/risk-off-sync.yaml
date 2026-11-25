@@ -2,7 +2,7 @@
 id: risk-off-sync
 name_zh: 避險訊號同步
 description_zh: 10 個交易日內美元上漲、VIX 上升、10 年期殖利率下降同時出現
-since: 10y              # 近 10 年（相對最新資料日，每日滾動）
+since: 20y              # 近 20 年（相對最新資料日，每日滾動）
 trigger:
   all:
     - type: rolling_change

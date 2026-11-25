@@ -3,7 +3,7 @@
 id: vix-dxy-high
 name_zh: VIX 與美元同處高檔
 description_zh: VIX 與 DXY 同時位於過去 252 個交易日的前 20%（第 80 百分位以上）
-since: 10y              # 近 10 年（相對最新資料日，每日滾動）
+since: 20y              # 近 20 年（相對最新資料日，每日滾動）
 trigger:
   all:
     - type: percentile
