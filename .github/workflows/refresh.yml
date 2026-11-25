@@ -29,7 +29,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       # raw download cache -> incremental refresh (only the last ~2 weeks are re-fetched)
       - uses: actions/cache@v4

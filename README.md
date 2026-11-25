@@ -22,7 +22,7 @@ pip install pyyaml
 python fetch.py && node scripts/precompute.mjs && python -m http.server
 ```
 
-Then open <http://localhost:8000>. Requirements: Python 3.9+, Node 20+. There are no npm dependencies.
+Then open <http://localhost:8000>. Requirements: Python 3.9+, Node 22+. There are no npm dependencies.
 
 ```bash
 npm test                       # engine tests (node:test) + YTD summary tests (unittest)

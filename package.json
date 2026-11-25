@@ -11,5 +11,5 @@
     "build": "sh scripts/build.sh",
     "serve": "python3 -m http.server 8000"
   },
-  "engines": { "node": ">=20" }
+  "engines": { "node": ">=22" }
 }
