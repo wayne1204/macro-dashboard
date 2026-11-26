@@ -1,0 +1,33 @@
+name: Tests
+
+# Runs the unit tests on every pull request (and on demand), so a PR shows a
+# green ✓ or red ✗ before it is merged. No network data and no deploy: the
+# tests use the frozen fixtures in tests/fixtures/, the scenario files and
+# series.yaml, all of which are in the repo.
+
+on:
+  pull_request:
+  workflow_dispatch: {}
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Unit tests (node:test + unittest)
+        run: npm test
