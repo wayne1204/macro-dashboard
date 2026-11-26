@@ -56,6 +56,16 @@ const trigKeys = (res) => {
 };
 const TRIG_COLORS = ['--accent', '--accent-3', '--accent-4'];
 
+// display range of the time-series charts: 1 / 5 / 10 years back from the last date, or everything
+const RANGES = [['1y', '1 年'], ['5y', '5 年'], ['10y', '10 年'], ['all', '全部']];
+state.range = 'all';      // backtest chart
+state.corrRange = 'all';  // rolling-correlation charts
+const rangeStart = (lastDate, k) => (k === 'all' ? null : `${Number(lastDate.slice(0, 4)) - parseInt(k, 10)}${lastDate.slice(4)}`);
+function rangeTabs(current, onPick, label) {
+  return h('div', { class: 'tabs range-tabs', role: 'group', 'aria-label': label },
+    RANGES.map(([k, lab]) => h('button', { type: 'button', class: 'tab', 'aria-pressed': String(k === current), text: lab, onclick: () => onPick(k) })));
+}
+
 /**
  * Y-axis for a price series. Wide ranges (max/min >= 3) are drawn on a log scale
  * with readable "doubling" ticks (500, 1,000, 2,000, 4,000 …): values are plotted
@@ -260,6 +270,10 @@ function drawCorrRolling(c) {
   const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
   chart.resize();
   const accent = css('--accent'), ax = axisStyle();
+  $('#corr-range').replaceChildren(rangeTabs(state.corrRange, (k) => { state.corrRange = k; drawCorrRolling(c); }, '滾動相關顯示期間'));
+  const rd = c.rolling.dates, rs = rangeStart(rd[rd.length - 1], state.corrRange);
+  const startIdx = rs ? Math.max(0, rd.findIndex((d) => d >= rs)) : 0;
+  const shortRange = state.corrRange === '1y' || state.corrRange === '5y';
   $('#corr-leg-line').style.background = accent;
   $('#corr-leg-dot').style.cssText = `background:${accent};border-radius:50%;width:9px;height:9px`;
   const padL = 34, colW = W / cols;
@@ -276,7 +290,8 @@ function drawCorrRolling(c) {
       subtextStyle: { fontSize: 11, color: css('--text-2') }, itemGap: 2,
     });
     xAxis.push({ type: 'category', gridIndex: i, data: c.rolling.dates, boundaryGap: false, ...ax, splitLine: { show: false },
-      axisLabel: { ...ax.axisLabel, fontSize: 10, formatter: (v) => v.slice(0, 4), interval: (idx) => idx % Math.ceil(c.rolling.dates.length / 4) === 0 } });
+      axisLabel: { ...ax.axisLabel, fontSize: 10, formatter: (v) => (shortRange ? v.slice(0, 7) : v.slice(0, 4)),
+        interval: (idx) => (idx - startIdx) % Math.max(1, Math.ceil((rd.length - startIdx) / 4)) === 0 } });
     yAxis.push({ type: 'value', gridIndex: i, min: -0.8, max: 0.8, interval: 0.4, ...ax,
       axisLabel: { ...ax.axisLabel, fontSize: 10, formatter: (v) => v.toFixed(1) } });
     const arr = c.rolling.series[id];
@@ -292,6 +307,8 @@ function drawCorrRolling(c) {
   });
   chart.setOption({
     animation: false, title: titles, grid: grids, xAxis, yAxis, series,
+    // hidden slider: only the range buttons move the window
+    dataZoom: [{ type: 'slider', show: false, xAxisIndex: ids.map((_, i) => i), startValue: startIdx, endValue: rd.length - 1 }],
     tooltip: { ...tooltipBase(), trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: css('--text-3') } },
       formatter: (ps) => `${ps[0].axisValue}<br>${ps[0].seriesName}：<b>${fmtCorr(ps[0].value)}</b>` },
   }, true);
@@ -529,7 +546,9 @@ function renderResult() {
       tabs),
     renderTiles(res, agg, isPoint),
     h('div', { class: 'panel chart-panel' },
-      h('h3', { text: `${trigKeys(res).map(shortOf).join('、')} 與 ${shortOf(tk)}` }),
+      h('div', { class: 'chart-head' },
+        h('h3', { text: `${trigKeys(res).map(shortOf).join('、')} 與 ${shortOf(tk)}` }),
+        rangeTabs(state.range, (k) => { state.range = k; renderResult(); }, '走勢圖顯示期間')),
       h('div', { class: 'legend' },
         trigKeys(res).slice(0, 3).map((k, i) => h('span', {}, h('i', { style: `background:${css(TRIG_COLORS[i])}` }), nameOf(k))),
         h('span', {}, h('i', { style: `background:${css('--accent-2')}` }), nameOf(tk), '（最下）'),
@@ -683,7 +702,11 @@ async function drawMain(res, tk) {
   const isPoint = res.shape === 'point';
   const areas = isPoint ? [] : res.episodes.map((e) => [{ xAxis: e.start }, { xAxis: e.end }]);
   const gMap = new Map(gRows);
-  const pa = priceAxis(gRows.map((r) => r[1]));
+  // the display range decides the target axis bounds (the trigger panels rescale on their own)
+  const lastD = gRows.length ? gRows[gRows.length - 1][0] : res.window.end;
+  const rs = rangeStart(lastD, state.range);
+  const visible = rs && rs > from ? gRows.filter((r) => r[0] >= rs) : gRows;
+  const pa = priceAxis((visible.length ? visible : gRows).map((r) => r[1]));
   // [date, plotted value, original value] — the tooltip shows the original
   const gData = gRows.map(([d, v]) => [d, pa.tf(v), v]);
   const ptsTarg = isPoint ? res.episodes.map((e) => { const d = e.targets[tk]?.start; return d && gMap.has(d) ? [d, pa.tf(gMap.get(d)), gMap.get(d)] : null; }).filter(Boolean) : [];
@@ -726,6 +749,7 @@ async function drawMain(res, tk) {
       itemStyle: { color: accent2, borderColor: surface, borderWidth: 1.5 }, tooltip: { show: false } });
   }
   const all = Array.from({ length: nP }, (_, i) => i);
+  const zoom = rs && rs > from ? { startValue: Date.parse(rs), endValue: Date.parse(lastD) } : { start: 0, end: 100 };
   chart.setOption({
     animation: false,
     grid: grids, xAxis: xAxes, yAxis: yAxes, series,
@@ -739,8 +763,8 @@ async function drawMain(res, tk) {
       },
     },
     dataZoom: [
-      { type: 'inside', xAxisIndex: all },
-      { type: 'slider', xAxisIndex: all, bottom: 6, height: 22, borderColor: css('--border'), textStyle: { color: css('--text-3') },
+      { type: 'inside', xAxisIndex: all, ...zoom },
+      { type: 'slider', xAxisIndex: all, ...zoom, bottom: 6, height: 22, borderColor: css('--border'), textStyle: { color: css('--text-3') },
         fillerColor: shade, dataBackground: { lineStyle: { color: css('--text-3') }, areaStyle: { color: css('--surface-2') } } },
     ],
   }, true);
