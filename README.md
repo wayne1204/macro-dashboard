@@ -227,6 +227,13 @@ which reads pos 81 instead of 79). With the reference last prices substituted, `
   The scenario is stored in the URL hash (`#s=` base64url JSON) and can be downloaded with 「另存 YAML」.
   A built-in's manual windows and labels are kept only while the rules keep the same trigger types and series.
 
+## Tests on pull requests
+
+`.github/workflows/test.yml` runs `npm test` (the `node:test` suites and the Python `unittest`) on every pull
+request, so the PR shows a ✓ or ✗ before merging. It needs no network data: the tests use
+`tests/fixtures/`, `scenarios/` and `series.yaml`. To block merging on red tests, add a branch protection
+rule for `main` (Settings → Branches) that requires the **Tests / test** check.
+
 ## Deploy (Cloudflare Pages) and daily refresh
 
 `.github/workflows/refresh.yml` runs at 22:37 UTC on weekdays, on manual dispatch, and on pushes to
