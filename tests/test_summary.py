@@ -1,4 +1,5 @@
-"""YTD summary snapshot test (reference: 2026-11-25, README "驗證目標")."""
+"""Card summary tests. The fixture holds 2026 YTD rows (reference: 2026-11-25); the summary logic is
+the same for any window, and the live cards use the last 1 year."""
 import json
 import sys
 import unittest
@@ -59,8 +60,8 @@ class SummarySnapshot(unittest.TestCase):
         items = [{"short_zh": n, "zone": z} for n, z in
                  [("VIX", "high"), ("美元", "high"), ("油價", "mid"), ("黃金", "low"), ("10 年期殖利率", "mid")]]
         self.assertEqual(fetch.headline(items),
-                         "目前 VIX、美元 接近今年高點；黃金 接近今年低點；油價、10 年期殖利率 在今年區間中段。")
-        self.assertEqual(fetch.headline([{"short_zh": "VIX", "zone": "mid"}]), "目前 VIX 在今年區間中段。")
+                         "目前 VIX、美元 接近一年高點；黃金 接近一年低點；油價、10 年期殖利率 在一年區間中段。")
+        self.assertEqual(fetch.headline([{"short_zh": "VIX", "zone": "mid"}]), "目前 VIX 在一年區間中段。")
 
     def test_rules(self):
         s = fetch.summarize_rows([["2026-01-02", 10], ["2026-01-05", 10]])
@@ -69,15 +70,16 @@ class SummarySnapshot(unittest.TestCase):
         self.assertEqual(fetch.zone_of(20), "low")
         self.assertEqual(fetch.zone_of(79), "mid")
         s = fetch.summarize_rows([["2026-01-02", 100], ["2026-01-05", 90], ["2026-01-06", 110], ["2026-01-07", 104.55]])
-        self.assertEqual(s["ytd"], 4.6)  # 4.55 rounds half up
+        self.assertEqual(s["chg"], 4.6)  # 4.55 rounds half up
         self.assertEqual(s["pos"], 73)
         self.assertEqual(s["firstDate"], "2026-01-02")
 
     def test_interpretation_and_card_fields(self):
         c = self.by_key["GOLD"]
         self.assertEqual(c["zone"], "low")
-        self.assertEqual(c["interpretation_zh"], "金價接近今年低點，避險需求退潮或資金被迫賣出")
-        self.assertEqual(self.summary["year"], 2026)
+        self.assertEqual(c["interpretation_zh"], "金價接近一年低點，避險需求退潮或資金被迫賣出")
+        self.assertEqual(c["zone_zh"], "接近一年低點")
+        self.assertEqual(self.summary["window"], "1y")
         self.assertTrue(self.summary["updated_tw"].startswith("2026/11/2"))
 
     def test_parsers(self):

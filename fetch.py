@@ -7,8 +7,8 @@ indicators' YTD data, then writes:
   data/raw/*.json          raw download cache (incremental refresh)
   data/series/{key}.json   [[date, value], ...] full daily history
   data/series/index.json   the registry + coverage, for the front end
-  data/ytd.json            YTD daily closes of the five indicators
-  data/summary.json        YTD min/max/position summary + headline sentence
+  data/cards.json          last-1-year daily closes of the five indicators
+  data/summary.json        1-year min/max/position summary + headline sentence
 
 Idempotent: re-running merges new rows into the cache (the last ~2 weeks are
 always re-downloaded, so intraday last rows get replaced by final closes) and
@@ -259,13 +259,13 @@ INTERPRETATIONS = {
     "VIX": {"high": "市場緊張，避險需求升溫", "mid": "情緒處於中間", "low": "情緒平穩，資金願意承擔風險"},
     "DXY": {"high": "美元偏強，全球資金偏緊，新興市場和原物料受壓", "mid": "美元強弱居中",
             "low": "美元偏弱，資金較願意流向美國以外的市場"},
-    "OIL": {"high": "油價偏高，留意成本和通膨壓力", "mid": "油價在今年區間中段", "low": "油價偏低，留意需求轉弱的疑慮"},
-    "GOLD": {"high": "金價偏高，避險買盤積極", "mid": "金價在今年區間中段",
-             "low": "金價接近今年低點，避險需求退潮或資金被迫賣出"},
-    "TNX": {"high": "資金成本偏高，股市估值承壓", "mid": "殖利率在今年區間中段", "low": "資金成本下降，對股市偏有利"},
+    "OIL": {"high": "油價偏高，留意成本和通膨壓力", "mid": "油價在近一年區間中段", "low": "油價偏低，留意需求轉弱的疑慮"},
+    "GOLD": {"high": "金價偏高，避險買盤積極", "mid": "金價在近一年區間中段",
+             "low": "金價接近一年低點，避險需求退潮或資金被迫賣出"},
+    "TNX": {"high": "資金成本偏高，股市估值承壓", "mid": "殖利率在近一年區間中段", "low": "資金成本下降，對股市偏有利"},
 }
-ZONE_ZH = {"high": "接近今年高點", "low": "接近今年低點", "mid": "今年區間中段"}
-HEADLINE_ZH = {"high": "接近今年高點", "low": "接近今年低點", "mid": "在今年區間中段"}
+ZONE_ZH = {"high": "接近一年高點", "low": "接近一年低點", "mid": "一年區間中段"}
+HEADLINE_ZH = {"high": "接近一年高點", "low": "接近一年低點", "mid": "在一年區間中段"}
 
 
 def round_half_up(x: float, nd: int = 0) -> float:
@@ -299,7 +299,7 @@ def summarize_rows(rows: list[list]) -> dict:
         "last": last, "lastDate": last_d,
         "min": mn, "minDate": min_d,
         "max": mx, "maxDate": max_d,
-        "ytd": round_half_up((last / first - 1) * 100, 1),
+        "chg": round_half_up((last / first - 1) * 100, 1),  # % change over the window
         "pos": pos, "zone": z, "zone_zh": ZONE_ZH[z],
     }
 
@@ -320,10 +320,10 @@ def taipei_time(ts: int | None) -> str | None:
     return dt.datetime.fromtimestamp(ts, TAIPEI).strftime("%Y/%m/%d %H:%M")
 
 
-def build_summary(ytd: dict, dashboard: list[dict]) -> dict:
+def build_summary(cards_data: dict, dashboard: list[dict]) -> dict:
     cards = []
     for d in dashboard:
-        y = ytd[d["key"]]
+        y = cards_data[d["key"]]
         s = summarize_rows(y["rows"])
         s.update({
             "key": d["key"], "name_zh": d["name_zh"], "short_zh": d["short_zh"],
@@ -334,9 +334,8 @@ def build_summary(ytd: dict, dashboard: list[dict]) -> dict:
         })
         cards.append(s)
     latest = max((c["marketTime"] or 0) for c in cards) or None
-    years = sorted({c["firstDate"][:4] for c in cards})
     return {
-        "year": int(years[-1]) if years else dt.date.today().year,
+        "window": "1y",
         "updated": latest,
         "updated_tw": taipei_time(latest),
         "headline_zh": headline(cards),
@@ -344,21 +343,23 @@ def build_summary(ytd: dict, dashboard: list[dict]) -> dict:
     }
 
 
-def fetch_ytd(dashboard: list[dict], offline: bool = False) -> dict:
-    p = DATA / "ytd.json"
+def fetch_cards(dashboard: list[dict], offline: bool = False) -> dict:
+    """Last 1 year of daily closes for the five cards (Yahoo range=1y)."""
+    p = DATA / "cards.json"
     if offline:
-        ytd = read_json(p)
-        if not ytd:
-            raise FetchError("no data/ytd.json for offline mode")
-        return ytd
+        data = read_json(p)
+        if not data:
+            raise FetchError("no data/cards.json for offline mode")
+        return data
     out = {}
     for d in dashboard:
-        print(f"ytd  {d['key']:6s} {d['symbol']}")
-        rows, meta = parse_yahoo(yahoo_chart(d["symbol"], range="ytd", interval="1d"))
-        year = str(dt.date.today().year) if not rows else rows[-1][0][:4]
-        rows = [r for r in rows if r[0][:4] == year]
+        print(f"1y   {d['key']:6s} {d['symbol']}")
+        rows, meta = parse_yahoo(yahoo_chart(d["symbol"], range="1y", interval="1d"))
+        if rows:
+            cutoff = (dt.date.fromisoformat(rows[-1][0]) - dt.timedelta(days=365)).isoformat()
+            rows = [r for r in rows if r[0] > cutoff]
         if not rows:
-            raise FetchError(f"YTD {d['key']} ({d['symbol']}): empty series")
+            raise FetchError(f"1y {d['key']} ({d['symbol']}): empty series")
         out[d["key"]] = {"symbol": d["symbol"], "meta": meta, "rows": rows}
     write_json(p, out)
     return out
@@ -374,7 +375,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", help="comma-separated history keys to refresh")
     ap.add_argument("--offline", action="store_true", help="rebuild outputs from cache only")
     ap.add_argument("--skip-history", action="store_true")
-    ap.add_argument("--skip-ytd", action="store_true")
+    ap.add_argument("--skip-cards", action="store_true")
     args = ap.parse_args(argv)
 
     reg = load_registry()
@@ -398,9 +399,9 @@ def main(argv=None) -> int:
         index.append(info)
     write_json(SERIES_DIR / "index.json", {"series": index})
 
-    if not args.skip_ytd:
-        ytd = fetch_ytd(reg["dashboard"], offline=args.offline)
-        summary = build_summary(ytd, reg["dashboard"])
+    if not args.skip_cards:
+        cards = fetch_cards(reg["dashboard"], offline=args.offline)
+        summary = build_summary(cards, reg["dashboard"])
         write_json(DATA / "summary.json", summary)
         print(summary["headline_zh"])
         for c in summary["indicators"]:
