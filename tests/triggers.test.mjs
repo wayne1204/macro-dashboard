@@ -89,6 +89,15 @@ test('percentile: trailing window and YTD position', () => {
   assert.deepEqual(ytd.map((e) => e.si), [1, 4]);
 });
 
+test('percentile mode range: position within the trailing min..max', () => {
+  // window 3: i=2 [1,5,3] -> 50; i=3 [5,3,4.6] -> 80; i=4 [3,4.6,4.5] -> 93.75; i=5 [4.6,4.5,1] -> 0
+  const a = al({ X: [1, 5, 3, 4.6, 4.5, 1] });
+  const hi = evaluateRule(a, { type: 'percentile', series: 'X', mode: 'range', window: 3, side: 'high', pct: 80 });
+  assert.deepEqual(hi.map((e) => [e.si, e.ui]), [[3, 4]]);
+  const lo = evaluateRule(a, { type: 'percentile', series: 'X', mode: 'range', window: 3, side: 'low', pct: 20 });
+  assert.deepEqual(lo.map((e) => e.si), [5]);
+});
+
 test('drawdown from running peak', () => {
   const a = al({ X: [100, 120, 110, 107, 125, 100] });
   // dd: 0, 0, -8.3, -10.8, 0, -20

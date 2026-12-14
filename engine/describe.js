@@ -42,6 +42,7 @@ export function describeRule(rule, meta = {}) {
     case 'percentile': {
       const low = (r.side ?? 'low') === 'low';
       if (r.mode === 'ytd') return `${nm} 位於今年區間 ${low ? '≤' : '≥'} ${num(r.pct ?? 5)}%`;
+      if (r.mode === 'range') return `${nm} 位於過去 ${r.window ?? 252} 日區間 ${low ? '≤' : '≥'} ${num(r.pct ?? 5)}%`;
       return `${nm} 位於過去 ${r.window ?? 252} 日的 ${low ? '≤' : '≥'} 第 ${num(r.pct ?? 5)} 百分位`;
     }
     case 'drawdown':

@@ -135,8 +135,18 @@ series:
     format: "0.00"
     kind: price
     roles: [target]
+  - key: EEM
+    name_zh: 新興市場 ETF（MSCI EM）
+    short_zh: 新興市場
+    source: yahoo
+    symbol: EEM
+    field: adjclose
+    unit: 美元
+    format: "0.00"
+    kind: price
+    roles: [target]
 
-# 五大指標 YTD 卡片 (Yahoo range=ytd). Order = card order.
+# 五大指標卡片：近一年 (Yahoo range=1y). Order = card order.
 dashboard:
   - key: VIX
     symbol: ^VIX

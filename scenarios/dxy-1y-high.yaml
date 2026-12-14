@@ -1,0 +1,16 @@
+# 卡片的判斷「美元偏強，全球資金偏緊，新興市場和原物料受壓」：
+# 美元指數位於過去一年（252 個交易日）區間的 80% 以上，和卡片「接近一年高點」同一個條件。
+id: dxy-1y-high
+name_zh: 美元接近一年高點
+description_zh: 美元指數位於過去一年區間的 80% 以上（卡片「接近一年高點」），檢驗新興市場和原物料是否受壓
+since: 20y              # 近 20 年（相對最新資料日，每日滾動）
+trigger:
+  type: percentile
+  series: DXY
+  mode: range
+  window: 252
+  side: high
+  pct: 80
+targets: [EEM, TAIEX, OIL, GOLD, SPX]
+horizons: [5, 21, 63, 126]
+cooldown: 21

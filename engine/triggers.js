@@ -163,8 +163,10 @@ export function below(al, p) {
 
 /**
  * Percentile position. mode "trailing" (default): rank of today's value within
- * the last `window` observations (0 = lowest, 100 = highest). mode "ytd":
- * position within the calendar-year-to-date min..max range.
+ * the last `window` observations (0 = lowest, 100 = highest). mode "range":
+ * position within the last `window` observations' min..max range (what the
+ * dashboard cards show for 252 days). mode "ytd": position within the
+ * calendar-year-to-date min..max range.
  * side "low": position <= pct; side "high": position >= pct.
  */
 export function percentile(al, p) {
@@ -177,6 +179,13 @@ export function percentile(al, p) {
       const y = al.dates[i].slice(0, 4);
       if (y !== year) { year = y; mn = Infinity; mx = -Infinity; }
       mn = Math.min(mn, v[i]); mx = Math.max(mx, v[i]);
+      pos[i] = mx === mn ? 50 : ((v[i] - mn) / (mx - mn)) * 100;
+    }
+  } else if (p.mode === 'range') {
+    const w = p.window ?? 252;
+    for (let i = w - 1; i < n; i++) {
+      let mn = Infinity, mx = -Infinity;
+      for (let j = i - w + 1; j <= i; j++) { if (v[j] < mn) mn = v[j]; if (v[j] > mx) mx = v[j]; }
       pos[i] = mx === mn ? 50 : ((v[i] - mn) / (mx - mn)) * 100;
     }
   } else {
@@ -334,7 +343,7 @@ export const PARAMS = {
   percentile: {
     label_zh: '百分位位置', shape: 'point',
     params: [
-      { key: 'mode', label_zh: '區間', type: 'select', def: 'trailing', options: [['trailing', '過去 N 日'], ['ytd', '今年以來']] },
+      { key: 'mode', label_zh: '區間', type: 'select', def: 'trailing', options: [['trailing', '過去 N 日排名'], ['range', '過去 N 日區間位置'], ['ytd', '今年以來']] },
       { key: 'window', label_zh: 'N 日', type: 'number', def: 252, step: 1 },
       { key: 'side', label_zh: '方向', type: 'select', def: 'low', options: [['low', '位置 ≤ 門檻（低檔）'], ['high', '位置 ≥ 門檻（高檔）']] },
       { key: 'pct', label_zh: '門檻（0–100）', type: 'number', def: 5, step: 1 },
