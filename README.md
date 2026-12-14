@@ -4,7 +4,7 @@
 
 A static site with two tabs:
 
-- **市場儀表板**: VIX, DXY, WTI, gold and the US 10Y yield placed within their YTD range, plus a scenario
+- **市場儀表板**: VIX, DXY, WTI, gold and the US 10Y yield placed within their last-1-year range, plus a scenario
   backtester. Built-in scenarios are precomputed; custom scenarios run in the browser.
 - **指標相關性**: correlations of the five indicators' daily changes (matrix, 12-month rolling, 20-year percentile).
 - **台股估值**: TAIEX against the US 10Y yield. Index = EPS ÷ (10Y + risk premium): an ERP × EPS grid of
@@ -113,7 +113,7 @@ entries in `TRIGGERS` and `PARAMS`. Built in: `swing_rise`, `swing_fall`, `rolli
 | 2025-04-04 → 2025-05-21 | +57 | +15.2 | −5.5 | +3.1 / +9.0 / +13.0 |
 | 2026-08-04 → 2026-10-05 | +68 | +0.5 | −3.2 | −1.1 / — / — |
 
-`tests/test_summary.py` checks the YTD cards against the same date.
+`tests/test_summary.py` checks the card summary (min/max/position/zone/headline) against the same date.
 
 ## CI and deploy
 

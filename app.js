@@ -47,7 +47,7 @@ function fmtSeries(key, v) {
 }
 const fmtPct = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? '' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}%`);
 const signCls = (x) => (x === null || x === undefined ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '');
-const mmdd = (d) => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '');
+const yymmdd = (d) => (d ? `${d.slice(2, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}` : '');
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const nameOf = (k) => state.meta[k]?.name_zh ?? k;
 const shortOf = (k) => state.meta[k]?.short_zh ?? nameOf(k);
@@ -119,7 +119,7 @@ function renderCards(s) {
     const span = c.max - c.min;
     const pos = span ? ((c.last - c.min) / span) * 100 : 50;
     const firstPos = span ? ((c.first - c.min) / span) * 100 : 50;
-    const spark = h('div', { class: 'spark', role: 'img', 'aria-label': `${c.name_zh} 今年每日收盤走勢` });
+    const spark = h('div', { class: 'spark', role: 'img', 'aria-label': `${c.name_zh} 近一年每日收盤走勢` });
     const unit = c.unit === '%' ? '%' : c.unit;
     const card = h('article', { class: 'card', 'aria-label': c.name_zh },
       h('div', { class: 'card-top' },
@@ -127,16 +127,16 @@ function renderCards(s) {
         h('span', { class: `pill ${c.zone}`, text: c.zone_zh })),
       h('div', { class: 'big' }, f(c.last), h('span', { class: 'unit', text: unit })),
       h('div', { class: 'card-sub' },
-        h('span', {}, '今年以來 ', h('b', { class: signCls(c.ytd), text: `${c.ytd > 0 ? '+' : ''}${c.ytd.toFixed(1)}%` })),
+        h('span', {}, '近一年 ', h('b', { class: signCls(c.chg), text: fmtPct(c.chg) })),
         h('span', {}, '位於區間 ', h('b', { text: `${c.pos}%` }))),
-      h('div', { class: 'range', role: 'img', 'aria-label': `今年區間 ${f(c.min)} 到 ${f(c.max)}，目前位於 ${c.pos}%，年初 ${f(c.first)}` },
+      h('div', { class: 'range', role: 'img', 'aria-label': `近一年區間 ${f(c.min)} 到 ${f(c.max)}，目前位於 ${c.pos}%，一年前 ${f(c.first)}` },
         h('div', { class: 'track' }),
         h('div', { class: 'fill', style: `width:${pos}%` }),
-        h('div', { class: 'tick', style: `left:${firstPos}%`, title: `年初 ${f(c.first)}` }),
+        h('div', { class: 'tick', style: `left:${firstPos}%`, title: `一年前 ${f(c.first)}` }),
         h('div', { class: 'dot', style: `left:${pos}%` })),
       h('div', { class: 'range-labels' },
-        h('span', { text: `低 ${f(c.min)} (${mmdd(c.minDate)})` }),
-        h('span', { text: `高 ${f(c.max)} (${mmdd(c.maxDate)})` })),
+        h('span', {}, `低 ${f(c.min)}`, h('small', { text: yymmdd(c.minDate) })),
+        h('span', { class: 'hi' }, `高 ${f(c.max)}`, h('small', { text: yymmdd(c.maxDate) }))),
       spark,
       h('div', { class: 'spark-dates' }, h('span', { class: 'sd0' }), h('span', { class: 'sd1' })),
       h('p', { class: 'interp', text: c.interpretation_zh, style: 'margin:0' }));
@@ -146,13 +146,13 @@ function renderCards(s) {
 }
 
 async function renderSparks() {
-  const ytd = await getJSON('data/ytd.json');
+  const cardsData = await getJSON('data/cards.json');
   for (const card of document.querySelectorAll('.card')) {
     const { el, c, f } = card._spark;
-    const rows = ytd[c.key]?.rows ?? [];
+    const rows = cardsData[c.key]?.rows ?? [];
     if (!rows.length) continue;
-    $('.sd0', card).textContent = mmdd(rows[0][0]);
-    $('.sd1', card).textContent = mmdd(rows[rows.length - 1][0]);
+    $('.sd0', card).textContent = yymmdd(rows[0][0]);
+    $('.sd1', card).textContent = yymmdd(rows[rows.length - 1][0]);
     const chart = echarts.getInstanceByDom(el) ?? echarts.init(el, null, { renderer: 'svg' });
     const last = rows[rows.length - 1];
     const mk = (d, v, color, size = 8) => ({ coord: [d, v], symbol: 'circle', symbolSize: size, itemStyle: { color, borderColor: css('--surface'), borderWidth: 2 }, label: { show: false } });
