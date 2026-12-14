@@ -1,6 +1,8 @@
 // 市場五大儀表板 — front end (plain JS + ECharts). The backtest engine is the
 // same module the Node precompute uses, so custom scenarios run in the browser.
-import { runScenario, PARAMS, toYAML, normalizeRule } from './engine/index.js';
+import {
+  runScenario, PARAMS, toYAML, normalizeRule, parseYAML, normalizeValuation, valuationTable, impliedLevel, steps,
+} from './engine/index.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const h = (tag, attrs = {}, ...kids) => {
@@ -834,6 +836,7 @@ function rerenderCharts() {
   if (state.summary) renderSparks();
   if (state.result) renderResult();
   if (state.corr && state.tab === 'corr') renderCorrelation();
+  if (state.val && state.tab === 'val') renderValuation();
 }
 
 async function boot() {
@@ -850,6 +853,11 @@ async function boot() {
     renderSparks();
     getJSON('data/correlation.json').then((c) => { state.corr = c; if (state.tab === 'corr') renderCorrelation(); })
       .catch(() => { /* optional: section stays hidden without data/correlation.json */ });
+    loadValuation().then(() => { if (state.tab === 'val') renderValuation(); })
+      .catch((e) => { $('#val-msg').textContent = `估值資料載入失敗：${e.message}`; });
+    $('#val-form').addEventListener('input', onValInput);
+    $('#val-form').addEventListener('submit', (e) => e.preventDefault());
+    $('#val-reset').addEventListener('click', () => { if (state.val) { resetValInputs(); renderValuation(); } });
   } catch (e) {
     $('#headline').textContent = `資料載入失敗：${e.message}（請先執行 python fetch.py 與 node scripts/precompute.mjs）`;
     return;
@@ -899,9 +907,191 @@ async function routeFromHash() {
 }
 
 // ---------------------------------------------------------------------------
+// 台股估值: index level implied by EPS scenarios at 10Y yield + ERP (valuation.yaml)
+// ---------------------------------------------------------------------------
+state.val = null;        // { cfg, level, levelDate, yield, yieldDate, inputs, focus }
+const EPS_COLORS = ['--accent', '--accent-2', '--accent-3', '--accent-4'];
+const fmtPP = (x, d = 2) => (x === null || x === undefined || !Number.isFinite(x) ? '—' : `${x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}`);
+const fmtLevel = (v) => fmtNum(v, 0, true);
+
+async function loadValuation() {
+  const r = await fetch('valuation.yaml', { cache: 'no-cache' });
+  if (!r.ok) throw new Error(`valuation.yaml: HTTP ${r.status}`);
+  const cfg = normalizeValuation(parseYAML(await r.text()));
+  const [idx, yld, ytd] = await Promise.all([
+    loadSeries(cfg.index), loadSeries(cfg.yield), getJSON('data/ytd.json').catch(() => null),
+  ]);
+  const [levelDate, level] = idx[idx.length - 1];
+  // FRED's daily series lags a day; the YTD card (Yahoo) is usually fresher, so take the later one
+  let [yieldDate, yieldPct] = yld[yld.length - 1];
+  const yr = ytd?.[cfg.yield]?.rows;
+  if (yr?.length && yr[yr.length - 1][0] > yieldDate) [yieldDate, yieldPct] = yr[yr.length - 1];
+  state.val = { cfg, level, levelDate, yield: yieldPct, yieldDate, focus: cfg.default, inputs: null };
+  resetValInputs();
+}
+
+function resetValInputs() {
+  const v = state.val;
+  v.inputs = {
+    yield: Math.round(v.yield * 100) / 100,
+    erp: { ...v.cfg.erp },
+    eps: Object.fromEntries(v.cfg.eps.map((e) => [e.id, e.value])),
+  };
+  $('#val-yield').value = v.inputs.yield;
+  $('#val-erp-min').value = v.inputs.erp.min;
+  $('#val-erp-max').value = v.inputs.erp.max;
+  $('#val-erp-step').value = v.inputs.erp.step;
+  $('#val-eps').replaceChildren(...v.cfg.eps.map((e) => h('label', { class: 'field eps-field' },
+    h('span', { text: e.label_zh }),
+    h('input', { type: 'number', step: '10', min: '1', 'data-eps': e.id, value: e.value }))));
+  $('#val-msg').textContent = '';
+}
+
+function readValInputs() {
+  const v = state.val, num = (sel) => Number($(sel).value);
+  const next = {
+    yield: num('#val-yield'),
+    erp: { min: num('#val-erp-min'), max: num('#val-erp-max'), step: num('#val-erp-step') },
+    eps: Object.fromEntries([...document.querySelectorAll('#val-eps input')].map((el) => [el.dataset.eps, Number(el.value)])),
+  };
+  if (!Number.isFinite(next.yield)) return '請輸入殖利率';
+  if (!(next.erp.max >= next.erp.min)) return '風險溢酬最高要大於或等於最低';
+  if (!(next.erp.step > 0) || (next.erp.max - next.erp.min) / next.erp.step > 40) return '間隔太小（最多 40 列）';
+  if (Object.values(next.eps).some((x) => !(x > 0))) return 'EPS 必須大於 0';
+  v.inputs = next;
+  return null;
+}
+
+function valModel() {
+  const v = state.val, inp = v.inputs;
+  const eps = v.cfg.eps.map((e) => ({ ...e, value: inp.eps[e.id] ?? e.value }));
+  const yields = [...new Set(v.cfg.yield_offsets.map((o) => Math.round((inp.yield + o) * 100) / 100))].filter((y) => y > 0).sort((a, b) => a - b);
+  return valuationTable({ eps, level: v.level, yieldPct: inp.yield, erps: steps(inp.erp.min, inp.erp.max, inp.erp.step), yields, focus: v.focus });
+}
+
+function renderValuation() {
+  const v = state.val;
+  if (!v) return;
+  const t = valModel();
+  const yieldEdited = Math.abs(t.yield - v.yield) > 0.004;
+  const changed = (e) => e.value !== v.cfg.eps.find((c) => c.id === e.id).value;
+
+  // tiles
+  $('#val-tiles').replaceChildren(
+    h('div', { class: 'tile' },
+      h('div', { class: 'tile-h' }, h('span', { text: nameOf(v.cfg.index) }), h('span', { text: v.levelDate })),
+      h('div', { class: 'tile-val', text: fmtLevel(v.level) }),
+      h('div', { class: 'tile-base', text: '最新收盤' })),
+    h('div', { class: 'tile' },
+      h('div', { class: 'tile-h' }, h('span', { text: shortOf(v.cfg.yield) }), h('span', { text: v.yieldDate })),
+      h('div', { class: 'tile-val', text: `${fmtNum(t.yield, 2)}%` }),
+      h('div', { class: 'tile-base', text: yieldEdited ? `自訂值；最新 ${fmtNum(v.yield, 2)}%` : '最新值' })),
+    ...t.scenarios.map((e) => h('div', { class: 'tile' },
+      h('div', { class: 'tile-h' }, h('span', { text: e.label_zh }), h('span', { text: `EPS ${fmtLevel(e.value)}${changed(e) ? '（自訂）' : ''}` })),
+      h('div', { class: 'tile-pair' },
+        h('div', {}, h('div', { class: 'tile-val', text: `${fmtNum(e.pe, 1)}x` }), h('div', { class: 'tile-base', text: '本益比' })),
+        h('div', {}, h('div', { class: `tile-val ${e.implied_erp < 0 ? 'neg' : ''}`, text: fmtPP(e.implied_erp) }), h('div', { class: 'tile-base', text: '隱含風險溢酬（百分點）' }))),
+      e.note_zh && !changed(e) ? h('div', { class: 'tile-note', text: e.note_zh }) : null)));
+
+  // ERP × EPS grid
+  const nearest = (s) => t.byErp.reduce((bi, r, i) => (Math.abs(r.erp - s.implied_erp) < Math.abs(t.byErp[bi].erp - s.implied_erp) ? i : bi), 0);
+  const near = t.scenarios.map(nearest);
+  const cell = (c, isNow) => h('td', { class: isNow ? 'now' : '', title: isNow ? '最接近目前隱含風險溢酬的一列' : null },
+    h('b', { text: fmtLevel(c.level) }), h('span', { class: `sub ${signCls(c.vs_now)}`, text: fmtPct(c.vs_now) }));
+  $('#val-grid').replaceChildren(
+    h('caption', { class: 'muted small', text: `對應點位（10 年期 ${fmtNum(t.yield, 2)}%）；小字為相對目前 ${fmtLevel(v.level)} 點的漲跌幅，框線為最接近目前隱含風險溢酬的一列` }),
+    h('thead', {}, h('tr', {},
+      h('th', { class: 'l', scope: 'col', text: '風險溢酬' }), h('th', { scope: 'col', text: '要求殖利率' }), h('th', { scope: 'col', text: '本益比' }),
+      t.scenarios.map((e) => h('th', { scope: 'col', text: `${e.label_zh}（${fmtLevel(e.value)}）` })))),
+    h('tbody', {}, t.byErp.map((r, i) => h('tr', {},
+      h('td', { class: 'l', text: `${fmtPP(r.erp)}` }),
+      h('td', { text: `${fmtNum(r.required_yield, 2)}%` }),
+      h('td', { text: `${fmtNum(r.pe, 1)}x` }),
+      r.cells.map((c, j) => cell(c, near[j] === i))))),
+    h('tfoot', {}, h('tr', { class: 'hl' },
+      h('td', { class: 'l', text: `目前 ${fmtLevel(v.level)}` }),
+      h('td', { text: '' }), h('td', { text: '' }),
+      t.scenarios.map((e) => h('td', {}, h('b', { text: `隱含 ${fmtPP(e.implied_erp)}` }), h('span', { class: 'sub', text: `本益比 ${fmtNum(e.pe, 1)}x` }))))));
+
+  // yield × ERP grid for the focused scenario
+  const f = t.scenarios.find((e) => e.id === t.focus);
+  $('#val-focus').replaceChildren(...t.scenarios.map((e) => h('button', {
+    type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(e.id === t.focus), text: e.label_zh,
+    onclick: () => { v.focus = e.id; renderValuation(); },
+  })));
+  $('#val-ygrid-title').textContent = `殖利率敏感度：${f.label_zh}（EPS ${fmtLevel(f.value)}）`;
+  $('#val-ygrid').replaceChildren(
+    h('caption', { class: 'muted small', text: '列為 10 年期殖利率、欄為風險溢酬；底色列為目前使用的殖利率' }),
+    h('thead', {}, h('tr', {},
+      h('th', { class: 'l', scope: 'col', text: '10 年期' }),
+      t.byErp.map((r) => h('th', { scope: 'col', text: `溢酬 ${fmtPP(r.erp)}` })))),
+    h('tbody', {}, t.byYield.map((r) => h('tr', { class: Math.abs(r.yield - t.yield) < 0.005 ? 'hl' : '' },
+      h('td', { class: 'l', text: `${fmtNum(r.yield, 2)}%` }),
+      r.cells.map((c) => cell(c, false))))));
+
+  $('#val-note').textContent = `EPS 為指數點數口徑的投顧預估（valuation.yaml，更新於 ${v.cfg.updated ?? '—'}），可在上方暫時修改；`
+    + '台股與殖利率每天自動更新。這是用新台幣計價的盈餘殖利率直接減美元公債殖利率的粗略比法，沒有考慮匯率避險成本與台灣本地利率。僅供參考，非投資建議。';
+  drawValChart(t);
+}
+
+function drawValChart(t) {
+  const el = $('#val-chart');
+  if (!el.clientWidth) return; // hidden tab: drawn when shown
+  const v = state.val, inp = v.inputs;
+  const implied = t.scenarios.map((e) => e.implied_erp).filter(Number.isFinite);
+  const x0 = Math.floor(Math.min(inp.erp.min, ...implied) * 2) / 2 - 0.5;
+  const x1 = Math.ceil(Math.max(inp.erp.max, ...implied) * 2) / 2 + 0.5;
+  const xs = steps(Math.max(x0, 0.05 - t.yield), x1, 0.05);
+  const colors = t.scenarios.map((_, i) => css(EPS_COLORS[i % EPS_COLORS.length]));
+  $('#val-legend').replaceChildren(
+    ...t.scenarios.map((e, i) => h('span', {}, h('i', { style: `background:${colors[i]}` }), `${e.label_zh}（${fmtLevel(e.value)}）`)),
+    h('span', {}, h('i', { class: 'dash' }), `目前 ${fmtLevel(v.level)}`),
+    h('span', {}, h('i', { class: 'box', style: `background:${css('--shade')}` }), '設定的風險溢酬區間'));
+  const ax = axisStyle();
+  const chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
+  chart.setOption({
+    animation: false,
+    grid: { left: 8, right: 16, top: 16, bottom: 30, containLabel: true },
+    tooltip: { ...tooltipBase(), trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: css('--text-3') } },
+      formatter: (ps) => `風險溢酬 ${fmtPP(ps[0].value[0])}（要求殖利率 ${fmtNum(ps[0].value[0] + t.yield, 2)}%）<br>`
+        + ps.filter((p) => p.seriesType === 'line').map((p) => `${p.marker}${p.seriesName}：<b>${fmtLevel(p.value[1])}</b>`).join('<br>') },
+    xAxis: { type: 'value', min: xs[0], max: x1, ...ax, splitLine: { show: false }, name: '風險溢酬（百分點）', nameLocation: 'middle', nameGap: 26,
+      nameTextStyle: { color: css('--text-2'), fontSize: 11 }, axisLabel: { ...ax.axisLabel, formatter: (x) => fmtPP(x, 1) } },
+    yAxis: { type: 'value', scale: true, ...ax, axisLabel: { ...ax.axisLabel, formatter: (y) => fmtLevel(y) } },
+    series: [
+      ...t.scenarios.map((e, i) => ({
+        name: e.label_zh, type: 'line', showSymbol: false, data: xs.map((x) => [x, impliedLevel(e.value, t.yield, x)]),
+        lineStyle: { width: 2, color: colors[i] }, itemStyle: { color: colors[i] },
+        ...(i === 0 ? {
+          markArea: { silent: true, itemStyle: { color: css('--shade') }, data: [[{ xAxis: inp.erp.min }, { xAxis: inp.erp.max }]] },
+          markLine: { silent: true, symbol: 'none', label: { show: true, position: 'insideEndTop', color: css('--text-2'), fontSize: 11, formatter: `目前 ${fmtLevel(v.level)}` },
+            lineStyle: { color: css('--text-3'), type: 'dashed', width: 1 }, data: [{ yAxis: v.level }] },
+        } : {}),
+      })),
+      {
+        name: '目前隱含', type: 'scatter', symbolSize: 10, z: 5,
+        data: t.scenarios.map((e, i) => ({ value: [e.implied_erp, v.level], itemStyle: { color: colors[i], borderColor: css('--surface'), borderWidth: 2 } })),
+        tooltip: { show: false },
+      },
+    ],
+  }, true);
+  state.charts.valChart = chart;
+}
+
+let valT;
+function onValInput() {
+  clearTimeout(valT);
+  valT = setTimeout(() => {
+    const err = readValInputs();
+    $('#val-msg').textContent = err ?? '';
+    if (!err) renderValuation();
+  }, 150);
+}
+
+// ---------------------------------------------------------------------------
 // page tabs: 市場儀表板 / 指標相關性. Kept in ?tab= so the #scenario hash stays independent.
 // ---------------------------------------------------------------------------
-const TABS = ['dash', 'corr'];
+const TABS = ['dash', 'corr', 'val'];
 state.tab = 'dash';
 function showTab(name, { focus = false, push = true } = {}) {
   if (!TABS.includes(name)) name = 'dash';
@@ -920,6 +1110,7 @@ function showTab(name, { focus = false, push = true } = {}) {
   }
   // charts drawn while hidden have no size: draw or resize them now that the panel is visible
   if (name === 'corr') renderCorrelation();
+  else if (name === 'val') renderValuation();
   else {
     Object.entries(state.charts).forEach(([k, c]) => !k.startsWith('corr') && c && !c.isDisposed() && c.resize());
     // the backtest charts pick their layout from the container width, so redraw rather than just resize
