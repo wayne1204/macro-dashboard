@@ -6,7 +6,7 @@ test -f data/summary.json || { echo "data/ missing: run python fetch.py && node 
 test -f data/backtests/index.json || { echo "data/backtests missing: run node scripts/precompute.mjs" >&2; exit 1; }
 rm -rf dist
 mkdir -p dist/data
-cp index.html app.js style.css series.yaml dist/
+cp index.html app.js style.css series.yaml valuation.yaml dist/
 cp -R engine vendor scenarios dist/
 cp -R data/series data/backtests dist/data/
 cp data/ytd.json data/summary.json data/correlation.json dist/data/

@@ -259,3 +259,18 @@ table.eps { border-collapse: collapse; width: 100%; font-size: 0.86rem; white-sp
   .big { font-size: 1.75rem; }
   .tile-val { font-size: 1.2rem; }
 }
+
+/* ---------- valuation ---------- */
+.val { margin-bottom: 36px; display: flex; flex-direction: column; gap: 14px; }
+.val .bt-head p { margin: 4px 0 0; }
+.val .tiles { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.val .tile-note { font-size: 0.75rem; color: var(--text-3); margin-top: 4px; white-space: normal; }
+.val-table caption { text-align: left; padding: 8px 10px; }
+.val-table th { cursor: default; }
+.val-table td .sub { display: block; font-size: 0.75rem; }
+.val-table td.now, .val-table th.now { box-shadow: inset 0 0 0 2px var(--accent); }
+.val-table tr.hl td { background: var(--shade); }
+.val-yield-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.val-yield-head h3 { font-size: 0.95rem; }
+#val-chart { width: 100%; height: 340px; }
+.eps-field small { color: var(--text-3); font-size: 0.75rem; }

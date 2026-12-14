@@ -27,6 +27,7 @@
   <nav class="wrap page-tabs" role="tablist" aria-label="頁面">
     <button type="button" role="tab" id="tabbtn-dash" aria-controls="tab-dash" aria-selected="true" data-tab="dash">市場儀表板</button>
     <button type="button" role="tab" id="tabbtn-corr" aria-controls="tab-corr" aria-selected="false" data-tab="corr" tabindex="-1">指標相關性</button>
+    <button type="button" role="tab" id="tabbtn-val" aria-controls="tab-val" aria-selected="false" data-tab="val" tabindex="-1">台股估值</button>
   </nav>
 
   <main class="wrap">
@@ -133,6 +134,47 @@
         <div id="corr-rolling" role="img" aria-label="十組指標的 12 個月滾動相關走勢"></div>
       </div>
       <p class="footnote">相關性會隨市場環境改變，12 個月滾動值也會落後於實際變化；相關不代表因果。</p>
+    </section>
+    </div>
+    <div id="tab-val" role="tabpanel" aria-labelledby="tabbtn-val" hidden>
+    <section class="val" id="valuation" aria-labelledby="val-title">
+      <div class="bt-head">
+        <h2 id="val-title">台股估值 vs 美國 10 年期公債</h2>
+        <p class="muted">指數 = EPS ÷（10 年期殖利率 + 風險溢酬）。用 EPS 情境和要求的風險溢酬，算出台股的對應點位，並和目前指數比較。</p>
+      </div>
+      <div class="tiles" id="val-tiles"></div>
+      <form class="panel controls" id="val-form">
+        <div class="grid-fields">
+          <label class="field"><span>10 年期殖利率（%）</span><input type="number" id="val-yield" step="0.05" min="0" max="20"></label>
+          <label class="field"><span>風險溢酬 最低（百分點）</span><input type="number" id="val-erp-min" step="0.25" min="-5" max="10"></label>
+          <label class="field"><span>風險溢酬 最高（百分點）</span><input type="number" id="val-erp-max" step="0.25" min="-5" max="10"></label>
+          <label class="field"><span>間隔</span><input type="number" id="val-erp-step" step="0.05" min="0.05" max="5"></label>
+        </div>
+        <fieldset class="targets">
+          <legend>EPS 情境（指數點數）</legend>
+          <div id="val-eps" class="grid-fields"></div>
+        </fieldset>
+        <div class="ctl-row">
+          <button type="button" class="btn ghost small" id="val-reset">重設為預設值</button>
+          <span class="muted small" id="val-msg" role="status"></span>
+        </div>
+      </form>
+      <div class="table-wrap">
+        <table class="eps val-table" id="val-grid"></table>
+      </div>
+      <div class="panel chart-panel">
+        <div class="chart-head"><h3>風險溢酬與對應點位</h3></div>
+        <div class="legend" id="val-legend"></div>
+        <div id="val-chart" role="img" aria-label="各 EPS 情境下，風險溢酬與對應台股點位的關係，標出目前指數"></div>
+      </div>
+      <div class="val-yield-head">
+        <h3 id="val-ygrid-title">殖利率敏感度</h3>
+        <div class="tabs" role="tablist" aria-label="EPS 情境" id="val-focus"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="eps val-table" id="val-ygrid"></table>
+      </div>
+      <p class="footnote" id="val-note"></p>
     </section>
     </div>
   </main>

@@ -7,6 +7,9 @@ A static site with two tabs:
 - **市場儀表板**: VIX, DXY, WTI, gold and the US 10Y yield placed within their YTD range, plus a scenario
   backtester. Built-in scenarios are precomputed; custom scenarios run in the browser.
 - **指標相關性**: correlations of the five indicators' daily changes (matrix, 12-month rolling, 20-year percentile).
+- **台股估值**: TAIEX against the US 10Y yield. Index = EPS ÷ (10Y + risk premium): an ERP × EPS grid of
+  implied levels, the implied ERP at today's close, and a yield-sensitivity table. EPS scenarios (index
+  points) live in `valuation.yaml`; the page lets you override EPS, the yield and the ERP range.
 
 Live: <https://macro-dashboard-5io.pages.dev>
 
@@ -41,7 +44,9 @@ engine/                 dependency-free ES modules, shared by Node and the brows
   triggers.js           trigger registry
   scenario.js           episodes → metrics → aggregates and baselines
   correlation.js        correlation matrices and rolling windows
+  valuation.js          implied level / implied ERP / valuation grids
 scenarios/*.yaml        built-in scenarios
+valuation.yaml          EPS scenarios + ERP range for the 台股估值 tab (edit by hand)
 scripts/precompute.mjs  writes data/backtests/ and data/correlation.json
 scripts/backtest.mjs    CLI for ad-hoc runs (--json, --yaml)
 index.html app.js style.css vendor/   front end (ECharts 5.5.1)
